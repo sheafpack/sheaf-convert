@@ -1,0 +1,42 @@
+[package]
+name = "sheaf-convert"
+description = "Sheaf Converter: turn your own DRM-free books, Bibles, commentaries and dictionaries into Sheaf files"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[[bin]]
+name = "sheaf-convert"
+path = "src/main.rs"
+
+[features]
+default = ["sword"]
+# CrossWire SWORD modules, through the separate sheaf-import-sword (D27).
+# `--no-default-features` builds a converter without it.
+sword = ["dep:sheaf-import-sword"]
+
+[dependencies]
+# pinned to the same Sheaf commit as sheaf-import-sword, so there is one copy
+# of sheaf-core; move both together and rerun the checks in README.md
+sheaf-core = { git = "https://github.com/sheafpack/Sheaf", rev = "2cfdf3c43e92f9a945d4f4ad57ab7bb767aab217" }
+sheaf-import-epub = { git = "https://github.com/sheafpack/Sheaf", rev = "2cfdf3c43e92f9a945d4f4ad57ab7bb767aab217" }
+sheaf-import-usfm = { git = "https://github.com/sheafpack/Sheaf", rev = "2cfdf3c43e92f9a945d4f4ad57ab7bb767aab217" }
+sheaf-import-commentary = { git = "https://github.com/sheafpack/Sheaf", rev = "2cfdf3c43e92f9a945d4f4ad57ab7bb767aab217" }
+sheaf-import-sword = { git = "https://github.com/sheafpack/sheaf-import-sword", rev = "97c5137256736d2c465b7e69db9c441ef8762ac7", optional = true }
+# the UI: pure Rust; wgpu draws with Vulkan, DX12 or GL, whichever the
+# computer has. No default fonts: the bundled Noto fonts (OFL) are used.
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "wgpu", "wayland", "x11"] }
+# native file dialogs: Windows' own; on Linux the desktop's portal (no GTK)
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
+# unpacking SWORD and USFM zips
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+egui_kittest = { version = "0.38", features = ["wgpu"] }
+# saving screenshots (tests/shots.rs)
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[profile.release]
+strip = true
+lto = "thin"

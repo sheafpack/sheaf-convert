@@ -1,0 +1,85 @@
+//! Screenshots of the window, for looking at after UI changes:
+//!
+//!     SHOT_DIR=/tmp/shots SHEAF_TEST_DATA=… cargo test --release --test shots -- --ignored
+//!
+//! Renders with wgpu (a software Vulkan such as lavapipe will do).
+
+use eframe::egui;
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use sheaf_convert::app::{ConvertApp, setup};
+
+mod common;
+
+fn save(h: &mut Harness<'_, ConvertApp>, name: &str) {
+    let dir = std::path::PathBuf::from(std::env::var_os("SHOT_DIR").expect("set SHOT_DIR"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let img = h.render().expect("rendering needs a wgpu adapter");
+    let p = dir.join(format!("{name}.png"));
+    img.save(&p).unwrap();
+    eprintln!("wrote {}", p.display());
+}
+
+fn harness(app: ConvertApp, theme: egui::Theme) -> Harness<'static, ConvertApp> {
+    harness_sized(app, theme, 760.0)
+}
+
+fn harness_sized(app: ConvertApp, theme: egui::Theme, height: f32) -> Harness<'static, ConvertApp> {
+    Harness::builder()
+        .with_size([900.0, height])
+        .with_pixels_per_point(1.25)
+        .with_theme(theme)
+        .wgpu()
+        .with_context_setup(setup)
+        .build_ui_state(|ui, app: &mut ConvertApp| app.show(ui), app)
+}
+
+#[test]
+#[ignore]
+fn shots() {
+    let mut h = harness(ConvertApp::new(), egui::Theme::Light);
+    h.run();
+    save(&mut h, "1-empty");
+
+    let d = common::temp("shots");
+    let mut paths = vec![common::epub(&d, false), common::usfm(&d)];
+    if let Some(data) = std::env::var_os("SHEAF_TEST_DATA") {
+        paths.push(std::path::PathBuf::from(data).join("sword-en/ASV/ASV.zip"));
+    }
+    paths.push(d.join("notes.txt"));
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        let mut app = ConvertApp::new();
+        app.add(paths.clone());
+        let mut h = harness(app, theme);
+        h.run();
+        save(&mut h, &format!("2-added-{theme:?}"));
+    }
+    let mut app = ConvertApp::new();
+    app.add(paths.clone());
+    let mut h = harness_sized(app, egui::Theme::Light, 2400.0);
+    h.run();
+    save(&mut h, "2-added-tall");
+
+    let mut app = ConvertApp::new();
+    app.add(vec![paths[0].clone()]);
+    app.out_dir = common::temp("shots-out").display().to_string();
+    let mut h = harness(app, egui::Theme::Light);
+    h.run();
+    h.get_by_label("Another licence").click();
+    h.run();
+    h.get_by_label("SPDX id").click();
+    h.run();
+    h.get_by_label("SPDX id").type_text("CC-BY-NC-SA-4.0");
+    h.run();
+    save(&mut h, "3-other-licence");
+    h.get_by_label("Convert 1 item").click();
+    let start = std::time::Instant::now();
+    while h.state().busy() && start.elapsed().as_secs() < 60 {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    h.run_steps(30);
+    h.get_by_label("What was converted").click();
+    h.run_steps(30);
+    save(&mut h, "4-done");
+}
