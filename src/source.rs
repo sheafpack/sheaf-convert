@@ -73,6 +73,41 @@ pub struct Item {
     pub refused: Option<String>,
     /// Facts about the source, e.g. an EPUB's contents.
     pub info: Vec<String>,
+    /// Books: credits, the edition's year, and which sections to keep.
+    pub book: Option<BookEdit>,
+    /// Bibles: the Bible to check the verse numbering against, if any
+    /// ([`crate::reference`]).
+    pub reference: Option<PathBuf>,
+}
+
+/// What can be changed about a book before it is converted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BookEdit {
+    /// One name per line.
+    pub authors: String,
+    pub translators: String,
+    /// The year of the printed edition the text comes from.
+    pub published: String,
+    /// One per section of the book, in order: keep it?
+    pub keep: Vec<bool>,
+}
+
+impl BookEdit {
+    /// Tick or untick a section, and everything inside it.
+    pub fn set(&mut self, sections: &[sheaf_import_epub::Section], i: usize, on: bool) {
+        self.keep[i] = on;
+        for j in i + 1..sections.len() {
+            if sections[j].depth <= sections[i].depth {
+                break;
+            }
+            self.keep[j] = on;
+        }
+    }
+}
+
+/// The names in a "one per line" field.
+pub fn lines(s: &str) -> Vec<String> {
+    s.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect()
 }
 
 /// A folder made for an unpacked zip, removed when dropped.
@@ -322,6 +357,8 @@ fn epub_item(path: &Path) -> Result<Item, String> {
         title,
         refused: None,
         info,
+        book: Some(BookEdit { authors: m.authors.join("\n"), translators: m.translators.join("\n"), published: String::new(), keep: vec![true; book.sections.len()] }),
+        reference: None,
         input: Input::Epub { path: path.to_path_buf(), book: Arc::new(book) },
     })
 }
@@ -341,6 +378,8 @@ fn usfm_item(dir: &Path, files: Vec<PathBuf>) -> Item {
         file_name: String::new(),
         refused: None,
         info: vec![format!("{} book file{}", files.len(), if files.len() == 1 { "" } else { "s" })],
+        book: None,
+        reference: None,
         input: Input::Usfm { files },
     };
     name_usfm(&mut item, &display_name(dir));
@@ -383,6 +422,8 @@ fn thml_item(files: Vec<PathBuf>) -> Item {
         title,
         refused: None,
         info: vec![format!("{} volume file{}", files.len(), if files.len() == 1 { "" } else { "s" })],
+        book: None,
+        reference: None,
         input: Input::Thml { files },
     }
 }
@@ -456,6 +497,8 @@ fn sword_items(root: &Path, label: &str, f: &mut Found) -> Result<(), String> {
             file_name: file_name_for(&c.name),
             refused,
             info: vec![info.join(", ")].into_iter().filter(|s| !s.is_empty()).collect(),
+            book: None,
+            reference: None,
             input: Input::Sword { module: m, split_verses: false },
         });
     }

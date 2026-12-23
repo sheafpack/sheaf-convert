@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::licence::Licence;
-use crate::source::{Input, Item};
+use crate::source::{BookEdit, Input, Item, lines};
 
 /// Everything a conversion needs, taken from an [`Item`] when the user
 /// presses Convert (so it can run on another thread).
@@ -20,6 +20,9 @@ pub struct Job {
     pub out: PathBuf,
     /// Write over a file that is already there.
     pub replace: bool,
+    pub book: Option<BookEdit>,
+    /// A Bible to check the verse numbering against.
+    pub reference: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -28,6 +31,8 @@ pub struct Done {
     pub bytes: u64,
     /// What was converted, and anything left out or not linked.
     pub report: Vec<String>,
+    /// Something to look at before using the file (e.g. verses out of place).
+    pub warning: Option<String>,
 }
 
 /// Check an item and make its job. Errors say what to fix.
@@ -55,7 +60,18 @@ pub fn job(item: &Item, out_dir: &Path, replace: bool) -> Result<Job, String> {
     if out.exists() && !replace {
         return Err(format!("{name} is already there: tick \"Replace files that are already there\" or change the file name"));
     }
+    if let Some(b) = &item.book {
+        if !b.keep.contains(&true) {
+            return Err("every section is left out: keep at least one".into());
+        }
+        let y = b.published.trim();
+        if !y.is_empty() && !(y.len() <= 4 && y.chars().all(|c| c.is_ascii_digit())) {
+            return Err(format!("the edition's year should be a year, such as 1895, not {y:?}"));
+        }
+    }
     Ok(Job {
+        book: item.book.clone(),
+        reference: item.reference.clone(),
         input: item.input.clone(),
         licence,
         title,
@@ -91,7 +107,18 @@ pub fn run(job: &Job) -> Result<Done, String> {
     }
     std::fs::rename(&tmp, &job.out).map_err(|e| format!("couldn't name the new file {}: {e}", job.out.display()))?;
     let bytes = std::fs::metadata(&job.out).map(|m| m.len()).unwrap_or(0);
-    Ok(Done { path: job.out.clone(), bytes, report })
+    let mut report = report;
+    let mut warning = None;
+    if let Some(r) = &job.reference {
+        match crate::reference::check(r, &job.out) {
+            Ok(c) => {
+                report.extend(c.lines);
+                warning = c.warning;
+            }
+            Err(e) => warning = Some(format!("The verse numbering couldn't be checked: {e}")),
+        }
+    }
+    Ok(Done { path: job.out.clone(), bytes, report, warning })
 }
 
 /// Where a file is written before it is checked: beside it, `NAME.converting`.
@@ -119,6 +146,25 @@ fn check(p: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The sections ticked, with depths mended so none sits more than one
+/// level below the one before (as the importer itself does).
+pub fn keep_sections(sections: &[sheaf_import_epub::Section], keep: &[bool]) -> Result<Vec<sheaf_import_epub::Section>, String> {
+    if keep.len() != sections.len() {
+        return Err("the book's contents changed: add it again".into());
+    }
+    let mut out: Vec<_> = sections.iter().zip(keep).filter(|(_, k)| **k).map(|(s, _)| s.clone()).collect();
+    if out.is_empty() {
+        return Err("every section is left out: keep at least one".into());
+    }
+    out[0].depth = 0;
+    let mut prev = 0;
+    for s in &mut out {
+        s.depth = s.depth.min(prev + 1);
+        prev = s.depth;
+    }
+    Ok(out)
+}
+
 fn some_list(label: &str, v: &[String], max: usize) -> Option<String> {
     if v.is_empty() {
         return None;
@@ -132,7 +178,7 @@ fn write(job: &Job, out: &Path) -> Result<Vec<String>, String> {
     match &job.input {
         Input::Epub { book, .. } => {
             let licence = sheaf_import_epub::Licence { spdx: l.spdx.clone(), permitted_uses: l.permitted_uses.clone(), notes: l.notes.clone(), attribution: None };
-            let naming = sheaf_import_epub::Naming {
+            let mut naming = sheaf_import_epub::Naming {
                 id: Some(job.id.clone()),
                 title: Some(job.title.clone()),
                 abbrev: Some(job.abbrev.clone()),
@@ -140,13 +186,22 @@ fn write(job: &Job, out: &Path) -> Result<Vec<String>, String> {
                 version: None,
                 published: None,
             };
-            let mut book = std::borrow::Cow::Borrowed(&**book);
-            if book.meta.language != job.language {
-                book.to_mut().meta.language = job.language.clone();
+            let mut book = (**book).clone();
+            book.meta.language = job.language.clone();
+            let mut left_out = 0;
+            if let Some(e) = &job.book {
+                book.meta.authors = lines(&e.authors);
+                book.meta.translators = lines(&e.translators);
+                naming.published = Some(e.published.trim().to_string()).filter(|y| !y.is_empty());
+                left_out = e.keep.iter().filter(|k| !**k).count();
+                book.sections = keep_sections(&book.sections, &e.keep)?;
             }
             let w = sheaf_import_epub::write(&book, &licence, &naming, out).map_err(|e| e.to_string())?;
             let s = &book.stats;
-            let mut r = vec![format!("{} sections, {} words", w.entries, w.words), format!("Bible references linked: {}; notes attached: {}", s.scripture, s.notes)];
+            let mut r = vec![format!("{} sections, {} words", w.entries, w.words), format!("Bible references linked: {}; notes: {}", w.refs, w.footnotes)];
+            if left_out > 0 {
+                r.push(format!("sections you left out: {left_out}"));
+            }
             if s.notes_lost > 0 {
                 r.push(format!("notes left out (nothing before them to attach to): {}", s.notes_lost));
             }

@@ -8,7 +8,8 @@ use eframe::egui::{self, Color32, RichText};
 
 use crate::convert::{self, Done};
 use crate::licence::{COMMON, Choice, LicenceEdit, Uses, check_spdx};
-use crate::source::{self, Input, Item, TempDir};
+use crate::reference::{self, Reference};
+use crate::source::{self, Input, Item, Kind, TempDir};
 
 pub enum Status {
     Ready,
@@ -34,6 +35,9 @@ pub struct ConvertApp {
     /// The "or type a path" box.
     pub path_entry: String,
     libraries: Vec<PathBuf>,
+    /// Bibles to check new Bibles' verse numbering against: those Barley
+    /// installed, and any the user chose.
+    pub references: Vec<Reference>,
     temps: Vec<TempDir>,
     worker: Option<mpsc::Receiver<(usize, Status)>>,
 }
@@ -77,6 +81,10 @@ fn red(ui: &egui::Ui) -> Color32 {
     if ui.visuals().dark_mode { Color32::from_rgb(0xff, 0x80, 0x80) } else { RED }
 }
 
+fn orange(ui: &egui::Ui) -> Color32 {
+    if ui.visuals().dark_mode { Color32::from_rgb(0xff, 0xb0, 0x5a) } else { Color32::from_rgb(0xb0, 0x5a, 0x00) }
+}
+
 fn green(ui: &egui::Ui) -> Color32 {
     if ui.visuals().dark_mode { Color32::from_rgb(0x7e, 0xd6, 0x95) } else { GREEN }
 }
@@ -84,6 +92,7 @@ fn green(ui: &egui::Ui) -> Color32 {
 enum Action {
     Remove(usize),
     OpenFolder(PathBuf),
+    ChooseReference(usize),
 }
 
 impl ConvertApp {
@@ -95,6 +104,7 @@ impl ConvertApp {
             notices: vec![],
             path_entry: String::new(),
             libraries: source::sword_libraries(),
+            references: reference::installed(),
             temps: vec![],
             worker: None,
         }
@@ -118,9 +128,28 @@ impl ConvertApp {
         }
         self.notices.extend(f.errors);
         self.temps.extend(f.temps);
-        for item in f.items {
+        for mut item in f.items {
+            if item.kind == Kind::Bible {
+                item.reference = reference::best_for(&self.references, &item.language).map(|r| r.path.clone());
+            }
             let selected = item.refused.is_none();
             self.rows.push(Row { item, selected, status: Status::Ready });
+        }
+    }
+
+    /// Check a Bible's verse numbering against this file (a Bible with the
+    /// KJV's numbering).
+    pub fn use_reference(&mut self, row: usize, path: &Path) {
+        match reference::open(path) {
+            Ok(r) => {
+                if let Some(row) = self.rows.get_mut(row) {
+                    row.item.reference = Some(r.path.clone());
+                }
+                if !self.references.iter().any(|o| o.path == r.path) {
+                    self.references.push(r);
+                }
+            }
+            Err(e) => self.notices.push(e),
         }
     }
 
@@ -206,6 +235,7 @@ impl ConvertApp {
             ui.add_space(8.0);
             ui.heading("Sheaf Converter");
             ui.label("Make Sheaf files from books, Bibles, commentaries and dictionaries you have, to read in Barley or any other Sheaf reader. Files locked with DRM (copy protection) are refused.");
+            ui.label(RichText::new("Look in Barley's library first (Library › Online repositories): what's there was converted with more care, checked against other editions and signed, so it's better than a copy made here.").strong());
             ui.add_space(4.0);
             ui.add_enabled_ui(!busy, |ui| {
                 ui.horizontal_wrapped(|ui| {
@@ -302,9 +332,10 @@ impl ConvertApp {
                 return;
             }
             let mut actions = vec![];
+            let refs = &self.references;
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 for (i, row) in self.rows.iter_mut().enumerate() {
-                    row_ui(ui, i, row, busy, &mut actions);
+                    row_ui(ui, i, row, refs, busy, &mut actions);
                     ui.add_space(6.0);
                 }
             });
@@ -316,6 +347,11 @@ impl ConvertApp {
                     Action::OpenFolder(p) => {
                         if let Err(e) = open_folder(&p) {
                             self.notices.push(e);
+                        }
+                    }
+                    Action::ChooseReference(i) => {
+                        if let Some(p) = rfd::FileDialog::new().add_filter("Sheaf Bibles", &["sheaf"]).pick_file() {
+                            self.use_reference(i, &p);
                         }
                     }
                 }
@@ -355,12 +391,14 @@ fn welcome(ui: &mut egui::Ui) {
     }
     ui.add_space(10.0);
     ui.label("You'll say what licence each one has: public domain, your own copy for your own reading, or another licence. Nothing is converted without one.");
+    ui.label("Books: you can fix the author and translator, and leave out parts such as a publisher's notes or an index. Bibles: the verse numbering is checked against a Bible you have in Barley, such as the KJV or BSB, to find verses that would show beside the wrong verse.");
     ui.label("In Barley, open the new file with Library › Add my own file…");
 }
 
-fn row_ui(ui: &mut egui::Ui, i: usize, row: &mut Row, busy: bool, actions: &mut Vec<Action>) {
+fn row_ui(ui: &mut egui::Ui, i: usize, row: &mut Row, refs: &[Reference], busy: bool, actions: &mut Vec<Action>) {
     let red = red(ui);
     let green = green(ui);
+    let orange = orange(ui);
     egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
         ui.set_width(ui.available_width());
         let item = &mut row.item;
@@ -385,6 +423,9 @@ fn row_ui(ui: &mut egui::Ui, i: usize, row: &mut Row, busy: bool, actions: &mut 
                         ui.spinner();
                         ui.label("converting");
                     }
+                    Status::Done(d) if d.warning.is_some() => {
+                        ui.colored_label(orange, "done: see the warning");
+                    }
                     Status::Done(_) => {
                         ui.colored_label(green, "done");
                     }
@@ -408,6 +449,9 @@ fn row_ui(ui: &mut egui::Ui, i: usize, row: &mut Row, busy: bool, actions: &mut 
                         actions.push(Action::OpenFolder(dir.to_path_buf()));
                     }
                 });
+                if let Some(w) = &d.warning {
+                    ui.colored_label(orange, w);
+                }
                 egui::CollapsingHeader::new("What was converted").id_salt(("report", i)).show(ui, |ui| {
                     for line in &d.report {
                         ui.label(line);
@@ -433,13 +477,30 @@ fn row_ui(ui: &mut egui::Ui, i: usize, row: &mut Row, busy: bool, actions: &mut 
             }
             ui.label(RichText::new(format!("Saved as {}", item.file_name)).weak());
         });
+        if item.kind == Kind::Bible {
+            ui.label(match &item.reference {
+                Some(p) => format!("Verse numbering: checked against the {} after converting", refs.iter().find(|r| &r.path == p).map(|r| r.abbrev.as_str()).unwrap_or("chosen Bible")),
+                None => "Verse numbering: not checked (no Bible to compare with chosen)".to_string(),
+            });
+        }
+        if let (Input::Epub { book, .. }, Some(e)) = (&item.input, &item.book) {
+            let kept = e.keep.iter().filter(|k| **k).count();
+            if kept < book.sections.len() {
+                ui.label(format!("Sections kept: {kept} of {}", book.sections.len()));
+            }
+        }
         ui.add_enabled_ui(!busy, |ui| {
-            egui::CollapsingHeader::new("Names and licence").id_salt(("details", i)).default_open(unset).show(ui, |ui| details_ui(ui, i, item));
+            let title = match item.kind {
+                Kind::Book => "Licence, names and contents",
+                Kind::Bible => "Licence, names and verse check",
+                _ => "Licence and names",
+            };
+            egui::CollapsingHeader::new(title).id_salt(("details", i)).default_open(unset).show(ui, |ui| details_ui(ui, i, item, refs, actions));
         });
     });
 }
 
-fn details_ui(ui: &mut egui::Ui, i: usize, item: &mut Item) {
+fn details_ui(ui: &mut egui::Ui, i: usize, item: &mut Item, refs: &[Reference], actions: &mut Vec<Action>) {
     licence_ui(ui, i, &mut item.licence, item.stated_text.as_deref(), matches!(item.input, Input::Epub { .. }));
     ui.add_space(8.0);
     ui.label(RichText::new("Names").strong());
@@ -453,6 +514,14 @@ fn details_ui(ui: &mut egui::Ui, i: usize, item: &mut Item) {
             field(ui, "Title", &mut item.title, "", 420.0);
             field(ui, "Short name", &mut item.abbrev, "for tabs, e.g. WEB", 140.0);
             field(ui, "Language", &mut item.language, "a code such as en, de or he", 140.0);
+            if let Some(b) = &mut item.book {
+                for (label, value) in [("Authors", &mut b.authors), ("Translators", &mut b.translators)] {
+                    let l = ui.label(label);
+                    ui.add(egui::TextEdit::multiline(value).hint_text("one per line").desired_rows(2).desired_width(420.0)).labelled_by(l.id);
+                    ui.end_row();
+                }
+                field(ui, "Year of the edition", &mut b.published, "e.g. 1895", 140.0);
+            }
             if matches!(item.input, Input::Usfm { .. } | Input::Thml { .. }) {
                 field(ui, "Where it came from", &mut item.source, "a web address, or the publisher", 420.0);
             }
@@ -472,19 +541,95 @@ fn details_ui(ui: &mut egui::Ui, i: usize, item: &mut Item) {
     {
         ui.checkbox(split_verses, "Split chapter-long entries at bold \"Verse N.\" markers (for the Treasury of David)");
     }
-    if let Input::Epub { book, .. } = &item.input {
-        egui::CollapsingHeader::new(format!("Contents ({} sections)", book.sections.len())).id_salt(("contents", i)).show(ui, |ui| {
-            egui::ScrollArea::vertical().max_height(220.0).id_salt(("contents-scroll", i)).show(ui, |ui| {
-                for s in &book.sections {
-                    let words: usize = s.runs.iter().map(|r| r.text.split_whitespace().count()).sum();
-                    ui.horizontal(|ui| {
-                        ui.add_space(16.0 * s.depth as f32);
-                        ui.label(&s.title);
-                        ui.label(RichText::new(format!("{words} words")).weak().small());
-                    });
-                }
-            });
+    if let (Input::Epub { book, .. }, Some(edit)) = (&item.input, item.book.as_mut()) {
+        contents_ui(ui, i, &book.sections, edit);
+    }
+    if item.kind == Kind::Bible {
+        verse_check_ui(ui, i, item, refs, actions);
+    }
+}
+
+/// A book's sections, each with a tick: unticked ones are left out.
+fn contents_ui(ui: &mut egui::Ui, i: usize, sections: &[sheaf_import_epub::Section], edit: &mut source::BookEdit) {
+    let n = sections.len();
+    let kept = edit.keep.iter().filter(|k| **k).count();
+    egui::CollapsingHeader::new(format!("Contents: {kept} of {n} sections kept")).id_salt(("contents", i)).show(ui, |ui| {
+        ui.label(RichText::new("Untick what you don't want, such as a publisher's notes or an index. Right-click a section to leave out everything before or after it.").small());
+        ui.horizontal(|ui| {
+            if ui.small_button("Keep all").clicked() {
+                edit.keep.fill(true);
+            }
+            if ui.small_button("Leave all out").clicked() {
+                edit.keep.fill(false);
+            }
         });
+        egui::ScrollArea::vertical().max_height(320.0).id_salt(("contents-scroll", i)).show(ui, |ui| {
+            for (j, s) in sections.iter().enumerate() {
+                let words: usize = s.runs.iter().map(|r| r.text.split_whitespace().count()).sum();
+                ui.horizontal(|ui| {
+                    ui.add_space(18.0 * s.depth as f32);
+                    let mut on = edit.keep[j];
+                    let title = if s.title.trim().is_empty() { "(a section without a title)" } else { s.title.as_str() };
+                    let r = ui.checkbox(&mut on, title);
+                    if r.changed() {
+                        edit.set(sections, j, on);
+                    }
+                    r.context_menu(|ui| {
+                        if ui.button("Leave out everything before this").clicked() {
+                            edit.keep[..j].fill(false);
+                            ui.close();
+                        }
+                        if ui.button("Leave out everything after this").clicked() {
+                            // this section's own parts stay
+                            let end = (j + 1..n).find(|&k| sections[k].depth <= s.depth).unwrap_or(n);
+                            edit.keep[end..].fill(false);
+                            ui.close();
+                        }
+                        if ui.button("Keep everything").clicked() {
+                            edit.keep.fill(true);
+                            ui.close();
+                        }
+                    });
+                    ui.label(RichText::new(format!("{words} words")).weak().small());
+                });
+            }
+        });
+    });
+}
+
+/// Which Bible a new Bible's verse numbering is compared with.
+fn verse_check_ui(ui: &mut egui::Ui, i: usize, item: &mut Item, refs: &[Reference], actions: &mut Vec<Action>) {
+    ui.add_space(8.0);
+    ui.label(RichText::new("Verse numbering").strong());
+    ui.label("After converting, each verse is compared with a Bible in the same language that uses the KJV's numbering, to find verses that would show beside the wrong verse of other Bibles.");
+    let current = match &item.reference {
+        Some(p) => refs.iter().find(|r| &r.path == p).map(|r| r.label()).unwrap_or_else(|| p.display().to_string()),
+        None => "Don't check".to_string(),
+    };
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Compare with");
+        ui.menu_button(current, |ui| {
+            for r in refs {
+                if ui.selectable_label(item.reference.as_ref() == Some(&r.path), format!("{} ({})", r.label(), r.language)).clicked() {
+                    item.reference = Some(r.path.clone());
+                    ui.close();
+                }
+            }
+            if ui.selectable_label(item.reference.is_none(), "Don't check").clicked() {
+                item.reference = None;
+                ui.close();
+            }
+        });
+        if ui.button("Choose a Bible file…").clicked() {
+            actions.push(Action::ChooseReference(i));
+        }
+    });
+    if refs.is_empty() {
+        ui.label(RichText::new("No Bible to compare with was found in Barley's library. Install the KJV or BSB in Barley, or choose a .sheaf Bible that uses the KJV's numbering.").weak());
+    } else if let Some(r) = item.reference.as_ref().and_then(|p| refs.iter().find(|r| &r.path == p))
+        && reference::best_for(std::slice::from_ref(r), &item.language).is_none()
+    {
+        ui.colored_label(orange(ui), format!("The {} is in another language ({}): the check compares words, so choose a Bible in this one ({}).", r.abbrev, r.language, item.language));
     }
 }
 

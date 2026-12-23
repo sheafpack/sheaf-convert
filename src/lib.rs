@@ -8,4 +8,5 @@
 pub mod app;
 pub mod convert;
 pub mod licence;
+pub mod reference;
 pub mod source;

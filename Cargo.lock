@@ -200,7 +200,7 @@ version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
 dependencies = [
- "windows-sys 0.101.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -211,7 +211,7 @@ checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.101.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2257,7 +2257,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.101.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2689,7 +2689,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.4.15",
- "windows-sys 0.59.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2702,7 +2702,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.101.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2793,7 +2793,7 @@ dependencies = [
 
 [[package]]
 name = "sheaf-convert"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "eframe",
  "egui_kittest",
@@ -2810,7 +2810,7 @@ dependencies = [
 [[package]]
 name = "sheaf-core"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/Sheaf?rev=2cfdf3c43e92f9a945d4f4ad57ab7bb767aab217#2cfdf3c43e92f9a945d4f4ad57ab7bb767aab217"
+source = "git+https://github.com/sheafpack/Sheaf?rev=a8d01b2074ffc744d3b85380e753a96411eca568#a8d01b2074ffc744d3b85380e753a96411eca568"
 dependencies = [
  "rusqlite",
  "sheaf-refs",
@@ -2821,7 +2821,7 @@ dependencies = [
 [[package]]
 name = "sheaf-import-commentary"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/Sheaf?rev=2cfdf3c43e92f9a945d4f4ad57ab7bb767aab217#2cfdf3c43e92f9a945d4f4ad57ab7bb767aab217"
+source = "git+https://github.com/sheafpack/Sheaf?rev=a8d01b2074ffc744d3b85380e753a96411eca568#a8d01b2074ffc744d3b85380e753a96411eca568"
 dependencies = [
  "quick-xml",
  "sheaf-core",
@@ -2832,7 +2832,7 @@ dependencies = [
 [[package]]
 name = "sheaf-import-epub"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/Sheaf?rev=2cfdf3c43e92f9a945d4f4ad57ab7bb767aab217#2cfdf3c43e92f9a945d4f4ad57ab7bb767aab217"
+source = "git+https://github.com/sheafpack/Sheaf?rev=a8d01b2074ffc744d3b85380e753a96411eca568#a8d01b2074ffc744d3b85380e753a96411eca568"
 dependencies = [
  "clap",
  "quick-xml",
@@ -2846,7 +2846,7 @@ dependencies = [
 [[package]]
 name = "sheaf-import-sword"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/sheaf-import-sword?rev=97c5137256736d2c465b7e69db9c441ef8762ac7#97c5137256736d2c465b7e69db9c441ef8762ac7"
+source = "git+https://github.com/sheafpack/sheaf-import-sword?rev=8b072c434d075382de5f9575d1cfa35db4485bbc#8b072c434d075382de5f9575d1cfa35db4485bbc"
 dependencies = [
  "anyhow",
  "clap",
@@ -2860,7 +2860,7 @@ dependencies = [
 [[package]]
 name = "sheaf-import-usfm"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/Sheaf?rev=2cfdf3c43e92f9a945d4f4ad57ab7bb767aab217#2cfdf3c43e92f9a945d4f4ad57ab7bb767aab217"
+source = "git+https://github.com/sheafpack/Sheaf?rev=a8d01b2074ffc744d3b85380e753a96411eca568#a8d01b2074ffc744d3b85380e753a96411eca568"
 dependencies = [
  "sheaf-core",
  "sheaf-refs",
@@ -2870,7 +2870,7 @@ dependencies = [
 [[package]]
 name = "sheaf-refs"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/Sheaf?rev=2cfdf3c43e92f9a945d4f4ad57ab7bb767aab217#2cfdf3c43e92f9a945d4f4ad57ab7bb767aab217"
+source = "git+https://github.com/sheafpack/Sheaf?rev=a8d01b2074ffc744d3b85380e753a96411eca568#a8d01b2074ffc744d3b85380e753a96411eca568"
 dependencies = [
  "thiserror 2.0.22",
 ]
@@ -3861,15 +3861,6 @@ dependencies = [
 
 [[package]]
 name = "windows-sys"
-version = "0.59.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e38bc4d79ed67fd075bcc251a1c39b32a1776bbe92e5bef1f0bf1f8c531853b"
-dependencies = [
- "windows-targets",
-]
-
-[[package]]
-name = "windows-sys"
 version = "0.61.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
@@ -4305,7 +4296,7 @@ dependencies = [
  "memchr",
  "nix",
  "typed-path",
- "windows-sys 0.101.0",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 

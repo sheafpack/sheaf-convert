@@ -73,6 +73,7 @@ fn shots() {
     h.run();
     save(&mut h, "3-other-licence");
     h.get_by_label("Convert 1 item").click();
+    h.step();
     let start = std::time::Instant::now();
     while h.state().busy() && start.elapsed().as_secs() < 60 {
         h.step();
@@ -82,4 +83,41 @@ fn shots() {
     h.get_by_label("What was converted").click();
     h.run_steps(30);
     save(&mut h, "4-done");
+
+    // a book's contents, one section left out
+    let mut app = ConvertApp::new();
+    app.add(vec![paths[0].clone()]);
+    let mut h = harness_sized(app, egui::Theme::Light, 1700.0);
+    h.run();
+    h.get_by_label("Contents: 2 of 2 sections kept").click();
+    h.run_steps(30);
+    h.get_by_label("All Ye That Have Come").click();
+    h.run_steps(30);
+    save(&mut h, "5-contents");
+
+    // a Bible one verse out of step, checked against another
+    let out = common::temp("shots-bible");
+    let mut r = sheaf_convert::source::find(&[common::jude(&d, "eng-ref", false)]).items.remove(0);
+    r.licence.choice = sheaf_convert::licence::Choice::PublicDomain;
+    let reference = sheaf_convert::convert::run(&sheaf_convert::convert::job(&r, &out, false).unwrap()).unwrap().path;
+    let mut app = ConvertApp::new();
+    app.add(vec![common::jude(&d, "eng-shifted", true)]);
+    app.out_dir = out.display().to_string();
+    app.use_reference(0, &reference);
+    let mut h = harness_sized(app, egui::Theme::Light, 1700.0);
+    h.run();
+    save(&mut h, "6-verse-check");
+    h.get_by_label("Public domain: free of copyright, anyone may use and share it").click();
+    h.run();
+    h.get_by_label("Convert 1 item").click();
+    h.step();
+    let start = std::time::Instant::now();
+    while h.state().busy() && start.elapsed().as_secs() < 60 {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    h.run_steps(30);
+    h.get_by_label("What was converted").click();
+    h.run_steps(30);
+    save(&mut h, "7-verse-warning");
 }

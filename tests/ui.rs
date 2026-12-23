@@ -94,3 +94,86 @@ fn locked_book_is_refused_on_adding() {
     h.get_by_label_contains("locked.epub: this EPUB is locked with DRM");
     assert!(h.state().rows.is_empty());
 }
+
+/// A window that doesn't see this computer's Barley library.
+fn app() -> ConvertApp {
+    let mut app = ConvertApp::new();
+    app.references.clear();
+    app
+}
+
+#[test]
+fn a_book_keeps_the_sections_ticked() {
+    let d = common::temp("ui-book");
+    let out = common::temp("ui-book-out");
+    let mut app = app();
+    app.add(vec![common::epub(&d, false)]);
+    app.out_dir = out.display().to_string();
+    let mut h = harness(app);
+    h.run();
+    // the row says so only once something is left out
+    assert!(h.query_by_label_contains("Sections kept").is_none());
+    h.get_by_label("Contents: 2 of 2 sections kept").click();
+    h.run();
+    h.get_by_label("All Ye That Have Come").click();
+    h.run();
+    h.get_by_label("Contents: 1 of 2 sections kept");
+    h.get_by_label("Sections kept: 1 of 2");
+    h.get_by_label("Year of the edition").click();
+    h.run();
+    h.get_by_label("Year of the edition").type_text("1895");
+    h.run();
+    h.get_by_label("Public domain: free of copyright, anyone may use and share it").click();
+    h.run();
+    h.get_by_label("Convert 1 item").click();
+    wait_until_done(&mut h);
+    let Status::Done(done) = &h.state().rows[0].status else { panic!("not converted: {}", if let Status::Failed(e) = &h.state().rows[0].status { e.as_str() } else { "" }) };
+    assert!(done.report.contains(&"sections you left out: 1".to_string()), "{:?}", done.report);
+    let r = sheaf_core::Resource::open(&done.path).unwrap();
+    assert_eq!(r.meta("book.published").unwrap().as_deref(), Some("1895"));
+    assert_eq!(r.meta("book.author").unwrap().as_deref(), Some("Andrew Murray"));
+}
+
+#[test]
+fn a_bible_out_of_step_is_warned_about() {
+    let d = common::temp("ui-bible");
+    let out = common::temp("ui-bible-out");
+    let mut r = sheaf_convert::source::find(&[common::jude(&d, "eng-ref", false)]).items.remove(0);
+    r.licence.choice = sheaf_convert::licence::Choice::PublicDomain;
+    let reference = sheaf_convert::convert::run(&sheaf_convert::convert::job(&r, &out, false).unwrap()).unwrap().path;
+
+    let mut app = app();
+    app.add(vec![common::jude(&d, "eng-shifted", true)]);
+    app.out_dir = out.display().to_string();
+    let mut h = harness(app);
+    h.run();
+    h.get_by_label("Verse numbering: not checked (no Bible to compare with chosen)");
+    h.get_by_label_contains("No Bible to compare with was found");
+    // what "Choose a Bible file…" does once a file is picked
+    h.state_mut().use_reference(0, &reference);
+    h.run();
+    h.get_by_label("Verse numbering: checked against the REF after converting");
+    h.get_by_label("Public domain: free of copyright, anyone may use and share it").click();
+    h.run();
+    h.get_by_label("Convert 1 item").click();
+    wait_until_done(&mut h);
+    let Status::Done(done) = &h.state().rows[0].status else { panic!("not converted: {}", if let Status::Failed(e) = &h.state().rows[0].status { e.as_str() } else { "" }) };
+    assert!(done.warning.is_some());
+    h.get_by_label("done: see the warning");
+    h.get_by_label_contains("2 verses fit a neighbouring verse of the REF better than their own");
+
+    // a book isn't a Bible to compare with
+    let book = common::epub(&d, false);
+    h.state_mut().add(vec![book]);
+    h.run();
+    let n = h.state().notices.len();
+    let made = sheaf_convert::convert::run(&{
+        let mut b = sheaf_convert::source::find(&[common::epub(&d, false)]).items.remove(0);
+        b.licence.choice = sheaf_convert::licence::Choice::PublicDomain;
+        sheaf_convert::convert::job(&b, &common::temp("ui-bible-book"), false).unwrap()
+    })
+    .unwrap()
+    .path;
+    h.state_mut().use_reference(0, &made);
+    assert_eq!(h.state().notices.len(), n + 1);
+}

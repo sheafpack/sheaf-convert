@@ -4,6 +4,8 @@ A small window for turning books, Bibles, commentaries and dictionaries you alre
 
 One program for Linux and Windows: nothing to install. Unpack it and run `sheaf-convert` (or `sheaf-convert.exe`).
 
+**Look in Barley's library first** (Library › Online repositories). What's there was converted with more care, checked against other editions and signed, so it's better than a copy made here. This program is for what the library doesn't have.
+
 ## What it converts
 
 | Source | How to add it |
@@ -14,6 +16,16 @@ One program for Linux and Windows: nothing to install. Unpack it and run `sheaf-
 | **ThML commentaries** | CCEL's `.xml` files. Pick all of a commentary's volumes together. |
 
 Add files with the buttons, by dropping them on the window, by typing a path, or by giving them on the command line (`sheaf-convert book.epub`). A folder of EPUBs adds each one.
+
+## Books
+
+Under **Licence, names and contents** you can correct a book's authors and translators (one per line) and give the year of the edition. **Contents** lists its sections: untick what you don't want, such as a publisher's notes, an advertisement or an index. Unticking a section unticks its subsections too. Right-click a section to leave out everything before it or everything after it. What's left keeps a sound outline, so a chapter whose part was left out moves up a level.
+
+## Bibles: verse numbering
+
+Every Bible is stored in the KJV's verse numbering, so it can be read beside other Bibles verse by verse. A Bible numbered differently would show beside the wrong verses. After converting a Bible, the converter compares each verse with a Bible in the same language that you already have in Barley's library (the KJV or the BSB first) and reports verses whose words fit a neighbouring verse better than their own. A few can be real differences between translations (some print Phil 1:16–17 in the other order); many mean the Bible is numbered differently.
+
+Choose the Bible to compare with under **Licence, names and verse check**: one found in Barley's library, any `.sheaf` Bible that uses the KJV's numbering (**Choose a Bible file…**), or **Don't check**. Without a Bible in the same language there's nothing to compare with, and the converter says so.
 
 ## Licences
 
@@ -56,7 +68,7 @@ cargo clippy --all-targets                    # also with --no-default-features
 cargo deny --all-features check licenses
 ```
 
-The tests make small EPUB and USFM sources themselves, and drive the window headless (`tests/ui.rs`). With `SHEAF_TEST_DATA` naming a folder that holds CrossWire's `sword-en/ASV/ASV.zip`, `sword-dict/Easton/Easton.zip`, `sword-comm/MHCC/x` (MHCC.zip unpacked) and CCEL's `ccel-henry/mhc1.xml`, they also convert those real modules.
+The tests make small EPUB and USFM sources themselves, and drive the window headless (`tests/ui.rs`). With `SHEAF_TEST_DATA` naming a folder that holds CrossWire's `sword-en/ASV/ASV.zip`, `sword-dict/Easton/Easton.zip`, `sword-comm/MHCC/x` (MHCC.zip unpacked) and CCEL's `ccel-henry/mhc1.xml`, they also convert those real modules. With `SHEAF_TEST_KJV` naming a KJV `.sheaf` file as well, the ASV's verse numbering is checked against it (two verses, Phil 1:16–17, as the Sheaf conformance notes list).
 
 Screenshots after UI changes (rendered with wgpu; a software Vulkan such as lavapipe will do):
 

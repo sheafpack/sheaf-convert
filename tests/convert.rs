@@ -7,7 +7,7 @@ mod common;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use common::{epub, temp, usfm};
+use common::{epub, jude, temp, usfm};
 
 use sheaf_convert::convert;
 use sheaf_convert::licence::Choice;
@@ -141,4 +141,98 @@ fn real_thml_commentary() {
     item.licence.choice = Choice::PublicDomain;
     let done = convert::run(&convert::job(&item, &temp("thml"), false).unwrap()).unwrap();
     eprintln!("{}: {:.1} MB {:?}", item.title, done.bytes as f64 / 1e6, done.report);
+}
+
+#[test]
+fn book_edits() {
+    let d = temp("book-edits");
+    let mut item = source::find(&[epub(&d, false)]).items.remove(0);
+    item.licence.choice = Choice::PublicDomain;
+    let edit = item.book.as_mut().unwrap();
+    assert_eq!(edit.authors, "Andrew Murray");
+    edit.translators = "A. Translator\n\n  B. Translator ".into();
+    edit.published = "1895".into();
+    edit.keep[0] = false;
+    let done = convert::run(&convert::job(&item, &d, false).unwrap()).unwrap();
+    let r = sheaf_core::Resource::open(&done.path).unwrap();
+    assert_eq!(r.meta("book.author").unwrap().as_deref(), Some("Andrew Murray"));
+    assert_eq!(r.meta("book.translator").unwrap().as_deref(), Some("A. Translator; B. Translator"));
+    assert_eq!(r.meta("book.published").unwrap().as_deref(), Some("1895"));
+    assert!(done.report.contains(&"sections you left out: 1".to_string()), "{:?}", done.report);
+    assert!(done.report[0].starts_with("1 sections"), "{:?}", done.report);
+    // the Bible reference was in the section left out
+    assert!(done.report[1].contains("Bible references linked: 0"), "{:?}", done.report);
+
+    item.book.as_mut().unwrap().published = "about 1895".into();
+    assert!(convert::job(&item, &d, true).err().unwrap().contains("year"));
+    let edit = item.book.as_mut().unwrap();
+    edit.published.clear();
+    edit.keep.fill(false);
+    assert!(convert::job(&item, &d, true).err().unwrap().contains("keep at least one"));
+}
+
+#[test]
+fn kept_sections_keep_a_sound_outline() {
+    use sheaf_import_epub::Section;
+    let s = |t: &str, depth| Section { title: t.into(), depth, runs: vec![] };
+    let all = [s("Front", 0), s("Part I", 0), s("Ch 1", 1), s("Ch 1a", 2), s("Part II", 0), s("Ch 2", 1)];
+    let kept = convert::keep_sections(&all, &[false, false, true, true, false, true]).unwrap();
+    let got: Vec<(&str, usize)> = kept.iter().map(|x| (x.title.as_str(), x.depth)).collect();
+    assert_eq!(got, [("Ch 1", 0), ("Ch 1a", 1), ("Ch 2", 1)]);
+    // unticking a part unticks what is inside it
+    let mut e = source::BookEdit { authors: String::new(), translators: String::new(), published: String::new(), keep: vec![true; 6] };
+    e.set(&all, 1, false);
+    assert_eq!(e.keep, [true, false, false, false, true, true]);
+}
+
+#[test]
+fn verse_numbering_is_checked() {
+    let d = temp("verses");
+    let out = temp("verses-out");
+    // the reference: a Jude with the KJV's numbering
+    let mut r = source::find(&[jude(&d, "eng-ref", false)]).items.remove(0);
+    r.licence.choice = Choice::PublicDomain;
+    let reference = convert::run(&convert::job(&r, &out, false).unwrap()).unwrap().path;
+    let refs = vec![sheaf_convert::reference::open(&reference).unwrap()];
+    assert!(sheaf_convert::reference::open(&convert::run(&convert::job(&{
+        let mut b = source::find(&[epub(&d, false)]).items.remove(0);
+        b.licence.choice = Choice::PublicDomain;
+        b
+    }, &out, false).unwrap()).unwrap().path).is_err(), "a book is no reference");
+
+    for (name, swap) in [("eng-good", false), ("eng-shifted", true)] {
+        let mut item = source::find(&[jude(&d, name, swap)]).items.remove(0);
+        item.licence.choice = Choice::PublicDomain;
+        item.reference = sheaf_convert::reference::best_for(&refs, &item.language).map(|r| r.path.clone());
+        assert!(item.reference.is_some());
+        let done = convert::run(&convert::job(&item, &out, false).unwrap()).unwrap();
+        let line = done.report.iter().find(|l| l.starts_with("Verse numbering")).unwrap();
+        if swap {
+            let w = done.warning.unwrap();
+            assert!(w.starts_with("2 verses fit a neighbouring verse of the REF better than their own: Jude 1:11, Jude 1:12."), "{w}");
+            assert!(line.contains("25 verses compared, 2 out of place"), "{line}");
+            assert!(done.report.iter().any(|l| l.contains("Jude 1:11 fits Jude 1:12 better")), "{:?}", done.report);
+        } else {
+            assert!(done.warning.is_none(), "{:?}", done.warning);
+            assert!(line.contains("25 verses compared, none out of place"), "{line}");
+        }
+    }
+}
+
+/// CrossWire's ASV against the project's KJV (`SHEAF_TEST_KJV`): the
+/// conformance notes list two, Phil 1:16-17, printed in the other order.
+#[cfg(feature = "sword")]
+#[test]
+fn real_asv_against_the_kjv() {
+    let (Some(asv), Some(kjv)) = (data("sword-en/ASV/ASV.zip"), std::env::var_os("SHEAF_TEST_KJV").map(PathBuf::from)) else {
+        eprintln!("skipped: needs SHEAF_TEST_DATA and SHEAF_TEST_KJV");
+        return;
+    };
+    // `found` holds the unpacked module: keep it until the conversion is done
+    let mut found = source::find(&[asv]);
+    let mut item = found.items.remove(0);
+    item.reference = Some(kjv);
+    let done = convert::run(&convert::job(&item, &temp("asv-kjv"), false).unwrap()).unwrap();
+    let w = done.warning.unwrap();
+    assert!(w.starts_with("2 verses fit a neighbouring verse of the KJV better than their own: Phil 1:16, Phil 1:17."), "{w}");
 }

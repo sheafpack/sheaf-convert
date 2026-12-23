@@ -1,0 +1,171 @@
+//! Checking a converted Bible's verse numbering against a Bible the user
+//! already has (the same check as `sheaf-conformance verse-shift`).
+//!
+//! The reference must use the KJV's numbering, the scheme converted Bibles
+//! are mapped to, and be in the same language: the check compares words.
+
+use std::path::{Path, PathBuf};
+
+use sheaf_core::Resource;
+
+/// Bibles the project library publishes that are good references, best first.
+const PREFERRED: &[&str] = &["org.ebible.eng-kjv2006", "com.bereanbible.bsb"];
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reference {
+    pub path: PathBuf,
+    pub id: String,
+    pub abbrev: String,
+    pub title: String,
+    pub language: String,
+}
+
+impl Reference {
+    pub fn label(&self) -> String {
+        format!("{}: {}", self.abbrev, self.title)
+    }
+}
+
+/// Open a file as a reference: a Bible with the KJV's numbering.
+pub fn open(path: &Path) -> Result<Reference, String> {
+    let r = Resource::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let meta = |k: &str| r.meta(k).ok().flatten().unwrap_or_default();
+    if meta("resource.profile") != "bible" {
+        return Err(format!("{} isn't a Bible", path.display()));
+    }
+    if meta("resource.versification") != "bible.kjv" {
+        return Err(format!("{} doesn't use the KJV's verse numbering, so it can't be the reference", path.display()));
+    }
+    let id = meta("resource.id");
+    Ok(Reference { path: path.to_path_buf(), abbrev: Some(meta("resource.abbreviation")).filter(|a| !a.is_empty()).unwrap_or_else(|| id.clone()), title: meta("resource.title"), language: meta("resource.language"), id })
+}
+
+/// Where Barley keeps its library on this computer (as Barley decides it).
+pub fn barley_library_dirs() -> Vec<PathBuf> {
+    let mut v = vec![];
+    if let Some(d) = std::env::var_os("BARLEY_LIBRARY") {
+        v.push(PathBuf::from(d));
+    }
+    if let Some(d) = std::env::var_os("LOCALAPPDATA") {
+        v.push(PathBuf::from(d).join("Barley").join("library"));
+    }
+    if let Some(d) = std::env::var_os("XDG_DATA_HOME") {
+        v.push(PathBuf::from(d).join("barley").join("library"));
+    }
+    if let Some(h) = std::env::var_os("HOME") {
+        v.push(PathBuf::from(h).join(".local/share/barley/library"));
+    }
+    v.retain(|d| d.is_dir());
+    v.dedup();
+    v
+}
+
+/// The Bibles Barley installed from signed packs (each has an install
+/// record beside it; the user's own files, `personal-…`, have none) that can
+/// be references. The project's KJV and BSB come first.
+pub fn installed() -> Vec<Reference> {
+    let mut out: Vec<Reference> = vec![];
+    for dir in barley_library_dirs() {
+        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        let mut files: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
+        files.sort();
+        for p in files {
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let mut record = p.clone().into_os_string();
+            record.push(".manifest.json");
+            if !name.ends_with(".sheaf") || name.starts_with("personal-") || !PathBuf::from(record).is_file() {
+                continue;
+            }
+            if let Ok(r) = open(&p)
+                && !out.iter().any(|o| o.id == r.id)
+            {
+                out.push(r);
+            }
+        }
+    }
+    out.sort_by_key(|r| PREFERRED.iter().position(|p| *p == r.id).unwrap_or(PREFERRED.len()));
+    out
+}
+
+/// `en`, `en-US` and `eng` are the same language here.
+fn primary(lang: &str) -> String {
+    let p = lang.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
+    if p == "eng" { "en".into() } else { p }
+}
+
+/// The best reference for a Bible in this language, if there is one.
+pub fn best_for<'a>(refs: &'a [Reference], language: &str) -> Option<&'a Reference> {
+    refs.iter().find(|r| primary(&r.language) == primary(language))
+}
+
+/// `Phil.1.16` → `Phil 1:16`.
+pub fn pretty(r: &str) -> String {
+    match r.rsplitn(3, '.').collect::<Vec<_>>()[..] {
+        [v, c, b] => format!("{b} {c}:{v}"),
+        _ => r.to_string(),
+    }
+}
+
+/// What the check found, for the report: lines, and a warning if anything
+/// needs a look.
+pub struct Checked {
+    pub lines: Vec<String>,
+    pub warning: Option<String>,
+}
+
+/// Compare a converted Bible with the reference.
+pub fn check(reference: &Path, bible: &Path) -> Result<Checked, String> {
+    let rf = open(reference)?;
+    let (k, b) = (Resource::open(reference).map_err(|e| e.to_string())?, Resource::open(bible).map_err(|e| e.to_string())?);
+    let v = sheaf_core::bible::verse_shift(&k, &b).map_err(|e| e.to_string())?;
+    let name = &rf.abbrev;
+    if v.checked == 0 {
+        return Ok(Checked {
+            lines: vec![format!("Verse numbering: no verse could be compared with the {name}")],
+            warning: Some(format!(
+                "Its verse numbering couldn't be checked: none of its verses could be matched to the {name}'s numbering. It keeps its own numbers, so it won't line up verse by verse beside other Bibles."
+            )),
+        });
+    }
+    let mut lines = vec![format!(
+        "Verse numbering checked against the {name}: {} verses compared{}, {} out of place",
+        v.checked,
+        if v.unmapped > 0 { format!(" ({} without a counterpart)", v.unmapped) } else { String::new() },
+        if v.shifts.is_empty() { "none".to_string() } else { v.shifts.len().to_string() }
+    )];
+    for s in &v.shifts {
+        lines.push(format!("  {} fits {} better ({:.0}% of words shared, against {:.0}% with its own verse)", pretty(&s.verse), pretty(&s.neighbour), 100.0 * s.fit_neighbour, 100.0 * s.fit_own));
+    }
+    let warning = (!v.shifts.is_empty()).then(|| {
+        let shown: Vec<String> = v.shifts.iter().take(6).map(|s| pretty(&s.verse)).collect();
+        let more = if v.shifts.len() > 6 { format!(" and {} more", v.shifts.len() - 6) } else { String::new() };
+        format!(
+            "{} verse{} fit{} a neighbouring verse of the {name} better than {}: {}{more}. A few can be real differences between translations (some print Phil 1:16-17 in the other order). Many mean this Bible is numbered differently from the KJV, and beside other Bibles it would show the wrong verses: see \"What was converted\".",
+            v.shifts.len(),
+            if v.shifts.len() == 1 { "" } else { "s" },
+            if v.shifts.len() == 1 { "s" } else { "" },
+            if v.shifts.len() == 1 { "its own" } else { "their own" },
+            shown.join(", ")
+        )
+    });
+    Ok(Checked { lines, warning })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn r(id: &str, lang: &str) -> Reference {
+        Reference { path: PathBuf::new(), id: id.into(), abbrev: id.into(), title: id.into(), language: lang.into() }
+    }
+
+    #[test]
+    fn same_language_only() {
+        let refs = [r("kjv", "en"), r("lut", "de")];
+        assert_eq!(best_for(&refs, "eng").unwrap().id, "kjv");
+        assert_eq!(best_for(&refs, "de-CH").unwrap().id, "lut");
+        assert!(best_for(&refs, "fr").is_none());
+        assert_eq!(pretty("Phil.1.16"), "Phil 1:16");
+        assert_eq!(pretty("1John.5.7"), "1John 5:7");
+    }
+}

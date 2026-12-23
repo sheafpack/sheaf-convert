@@ -60,3 +60,23 @@ pub fn usfm(dir: &Path) -> PathBuf {
     std::fs::write(d.join("66-JUDtest.usfm"), s).unwrap();
     d
 }
+
+/// A USFM Jude in folder `name` whose verses each have distinctive words;
+/// with `swap`, verses 11 and 12 trade places (the counts still match the KJV).
+pub fn jude(dir: &Path, name: &str, swap: bool) -> PathBuf {
+    let d = dir.join(name);
+    std::fs::create_dir_all(&d).unwrap();
+    let words = ["apple", "barley", "cedar", "olive", "myrtle", "almond", "fig", "lentil", "hyssop", "willow"];
+    let line = |v: usize| format!("Concerning the {} harvest, the {} gathering, and the {} threshing floor.", words[v % 10], words[(v * 3) % 10], words[(v * 7) % 10]);
+    let mut s = String::from("\\id JUD\n\\c 1\n\\p\n");
+    for v in 1..=25 {
+        let text = match (swap, v) {
+            (true, 11) => 12,
+            (true, 12) => 11,
+            _ => v,
+        };
+        s.push_str(&format!("\\v {v} {}\n", line(text)));
+    }
+    std::fs::write(d.join("66-JUD.usfm"), s).unwrap();
+    d
+}
