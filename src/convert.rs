@@ -353,6 +353,9 @@ fn sword(m: &sheaf_import_sword::Module, split_verses: bool, l: &Licence, job: &
         if st.spaces_added > 0 {
             r.push(format!("spaces added between words only a note separated: {}", st.spaces_added));
         }
+        if st.numbers_moved > 0 {
+            r.push(format!("Strong's numbers the module put on punctuation alone (such as the apostrophe of \"fathers' house\"), given to the next word: {}", st.numbers_moved));
+        }
         if !st.unknown_elements.is_empty() {
             r.push(format!("unknown markup (text kept): {}", st.unknown_elements.keys().cloned().collect::<Vec<_>>().join(" ")));
         }

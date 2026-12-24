@@ -308,8 +308,8 @@ fn real_asv_strongs_against_the_bsb() {
     job.strongs_reference = Some(bsb);
     let done = convert::run(&job).unwrap();
     let w = done.warning.clone().unwrap();
-    assert!(w.starts_with("Strong's numbers: 1218 verses (3.9%) have numbers that are mostly not in the same verse of the BSB"), "{w}");
-    assert!(done_line(&done, "Strong's numbers checked").contains("88.9% of their numbers found"), "{:?}", done.report);
+    assert!(w.starts_with("Strong's numbers: 1170 verses (3.8%) have numbers that are mostly not in the same verse of the BSB"), "{w}");
+    assert!(done_line(&done, "Strong's numbers checked").contains("89.9% of their numbers found"), "{:?}", done.report);
     assert_eq!(meta(&done.path, "resource.abbreviation").as_deref(), Some("ASV1901"));
     assert_eq!(meta(&done.path, "resource.title").as_deref(), Some("American Standard Version, 1901"));
     assert_eq!(meta(&done.path, "resource.id").as_deref(), Some("org.crosswire.asv"));
