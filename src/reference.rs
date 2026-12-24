@@ -87,6 +87,26 @@ pub fn installed() -> Vec<Reference> {
     out
 }
 
+/// The Bibles with the KJV's numbering among the `.sheaf` files in these
+/// folders (Android: those chosen before, kept in the app's own folder).
+pub fn in_dirs(dirs: &[PathBuf]) -> Vec<Reference> {
+    let mut out: Vec<Reference> = vec![];
+    for dir in dirs {
+        let Ok(rd) = std::fs::read_dir(dir) else { continue };
+        let mut files: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
+        files.sort();
+        for p in files {
+            if let Ok(r) = open(&p)
+                && !out.iter().any(|o| o.id == r.id)
+            {
+                out.push(r);
+            }
+        }
+    }
+    out.sort_by_key(|r| PREFERRED.iter().position(|p| *p == r.id).unwrap_or(PREFERRED.len()));
+    out
+}
+
 /// `en`, `en-US` and `eng` are the same language here.
 fn primary(lang: &str) -> String {
     let p = lang.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();

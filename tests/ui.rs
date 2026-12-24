@@ -177,3 +177,61 @@ fn a_bible_out_of_step_is_warned_about() {
     h.state_mut().use_reference(0, &made);
     assert_eq!(h.state().notices.len(), n + 1);
 }
+
+/// The phone layout (Android): no folder to save in, and a done item is
+/// sent to Barley or saved as a copy; removing it deletes the app's copy.
+#[test]
+fn phone_layout_sends_and_removes() {
+    let d = common::temp("ui-phone");
+    let out = common::temp("ui-phone-out");
+    let mut app = ConvertApp::phone();
+    app.add(vec![common::epub(&d, false)]);
+    app.out_dir = out.display().to_string();
+    let mut h = Harness::builder().with_size([412.0, 2000.0]).with_context_setup(setup).build_ui_state(|ui, app: &mut ConvertApp| app.show(ui), app);
+    h.run();
+    assert!(h.query_by_label("Save in").is_none());
+    assert!(h.query_by_label_contains("or a path").is_none());
+    h.get_by_label("Public domain: free of copyright, anyone may use and share it").click();
+    h.run();
+    h.get_by_label("Convert 1 item").click();
+    wait_until_done(&mut h);
+    let Status::Done(done) = &h.state().rows[0].status else { panic!("not converted") };
+    let path = done.path.clone();
+    h.get_by_label_contains("Converted: Abide.sheaf");
+    h.get_by_label("Send to Barley").click();
+    h.run();
+    h.get_by_label("Save a copy…").click();
+    h.run();
+    assert_eq!(h.state().sent, [path.clone(), path.clone()]);
+    // converting again replaces the app's own copy
+    h.get_by_label("Abide in Christ").click();
+    h.run();
+    h.get_by_label("Convert 1 item").click();
+    wait_until_done(&mut h);
+    assert!(matches!(h.state().rows[0].status, Status::Done(_)));
+    h.get_by_label("Remove").click();
+    h.run();
+    assert!(h.state().rows.is_empty());
+    assert!(!path.exists(), "the app's copy is deleted with its item");
+}
+
+/// A Bible converted here becomes one to compare the next ones with.
+#[test]
+fn a_converted_bible_is_offered_for_the_next() {
+    let d = common::temp("ui-next");
+    let out = common::temp("ui-next-out");
+    let mut app = ConvertApp::phone();
+    app.add(vec![common::jude(&d, "eng-ref", false), common::jude(&d, "eng-shifted", true)]);
+    app.out_dir = out.display().to_string();
+    app.rows[1].selected = false;
+    for r in &mut app.rows {
+        r.item.licence.choice = sheaf_convert::licence::Choice::PublicDomain;
+    }
+    let mut h = harness(app);
+    h.run();
+    h.get_by_label("Convert 1 item").click();
+    wait_until_done(&mut h);
+    assert_eq!(h.state().references.len(), 1);
+    assert_eq!(h.state().rows[1].item.reference.as_ref(), Some(&h.state().references[0].path));
+    h.get_by_label("Verse numbering: checked against the REF after converting");
+}

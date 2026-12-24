@@ -32,6 +32,8 @@ pub struct ConvertApp {
     pub replace: bool,
     /// Problems with what was added, shown until dismissed.
     pub notices: Vec<String>,
+    /// Good news (a copy saved), shown until dismissed.
+    pub messages: Vec<String>,
     /// The "or type a path" box.
     pub path_entry: String,
     libraries: Vec<PathBuf>,
@@ -40,6 +42,23 @@ pub struct ConvertApp {
     pub references: Vec<Reference>,
     temps: Vec<TempDir>,
     worker: Option<mpsc::Receiver<(usize, Status)>>,
+    /// The phone layout (Android): files come through the system's picker,
+    /// and converted ones leave through Barley or "Save a copy".
+    pub phone: bool,
+    /// Android: the space the system bars and the keyboard take (top,
+    /// right, bottom, left), and the system's dark mode.
+    insets: [f32; 4],
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    dark: Option<bool>,
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    last_check: f64,
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    typing: bool,
+    #[cfg_attr(not(target_os = "android"), allow(dead_code))]
+    typing_started: bool,
+    /// Done items' "Send to Barley" and "Save a copy", for tests on a
+    /// computer, where there is no Android to ask.
+    pub sent: Vec<PathBuf>,
 }
 
 impl Default for ConvertApp {
@@ -93,6 +112,8 @@ enum Action {
     Remove(usize),
     OpenFolder(PathBuf),
     ChooseReference(usize),
+    SendToBarley(PathBuf),
+    SaveCopy(PathBuf),
 }
 
 impl ConvertApp {
@@ -102,12 +123,37 @@ impl ConvertApp {
             out_dir: String::new(),
             replace: false,
             notices: vec![],
+            messages: vec![],
             path_entry: String::new(),
             libraries: source::sword_libraries(),
             references: reference::installed(),
             temps: vec![],
             worker: None,
+            phone: false,
+            insets: [0.0; 4],
+            dark: None,
+            last_check: f64::NEG_INFINITY,
+            typing: false,
+            typing_started: false,
+            sent: vec![],
         }
+    }
+
+    /// The phone layout, without Android (for tests).
+    pub fn phone() -> Self {
+        ConvertApp { phone: true, replace: true, libraries: vec![], references: vec![], ..Self::new() }
+    }
+
+    /// The Android app: files are converted into its own folder, Bibles
+    /// chosen before for the verse check are offered again.
+    #[cfg(target_os = "android")]
+    pub fn for_android() -> Self {
+        let mut app = Self::phone();
+        let out = crate::android::converted_dir();
+        let _ = std::fs::create_dir_all(&out);
+        app.out_dir = out.display().to_string();
+        app.references = reference::in_dirs(&[crate::android::references_dir()]);
+        app
     }
 
     pub fn busy(&self) -> bool {
@@ -150,6 +196,120 @@ impl ConvertApp {
                 }
             }
             Err(e) => self.notices.push(e),
+        }
+    }
+
+    /// A Bible just converted, with the KJV's numbering, can be compared
+    /// with too: it is offered for the others, and chosen for those in its
+    /// language that had none (so converting CrossWire's KJV first gives the
+    /// rest something to be checked against, on a phone too).
+    fn offer_reference(&mut self, path: &Path) {
+        let Ok(r) = reference::open(path) else { return };
+        if self.references.iter().any(|o| o.path == r.path) {
+            return;
+        }
+        for row in &mut self.rows {
+            if row.item.kind == Kind::Bible
+                && row.item.reference.is_none()
+                && matches!(row.status, Status::Ready | Status::Failed(_))
+                && reference::best_for(std::slice::from_ref(&r), &row.item.language).is_some()
+            {
+                row.item.reference = Some(r.path.clone());
+            }
+        }
+        self.references.push(r);
+    }
+
+    /// Ask for files or a folder to add: the desktop's dialog, or Android's
+    /// picker (whose answer comes later, through [`Self::android_poll`]).
+    fn ask_sources(&mut self, folder: bool) {
+        #[cfg(not(target_os = "android"))]
+        {
+            let picked = if folder {
+                rfd::FileDialog::new().pick_folders()
+            } else {
+                rfd::FileDialog::new()
+                    .add_filter("Books, modules and commentaries", &["epub", "zip", "xml", "thml"])
+                    .add_filter("All files", &["*"])
+                    .pick_files()
+            };
+            if let Some(p) = picked {
+                self.add(p);
+            }
+        }
+        #[cfg(target_os = "android")]
+        if let Err(e) = if folder { crate::android::pick_folder() } else { crate::android::pick_files() } {
+            self.notices.push(format!("The system's file picker didn't open: {e}"));
+        }
+    }
+
+    fn ask_reference(&mut self, i: usize) {
+        #[cfg(not(target_os = "android"))]
+        if let Some(p) = rfd::FileDialog::new().add_filter("Sheaf Bibles", &["sheaf"]).pick_file() {
+            self.use_reference(i, &p);
+        }
+        #[cfg(target_os = "android")]
+        if let Err(e) = crate::android::pick_reference(i) {
+            self.notices.push(format!("The system's file picker didn't open: {e}"));
+        }
+    }
+
+    /// Android: what the pickers brought back, the system bars' space and
+    /// dark mode (checked a few times a second; the window is redrawn that
+    /// often while open, so answers are seen).
+    #[cfg(target_os = "android")]
+    fn android_poll(&mut self, ctx: &egui::Context) {
+        use crate::android::{self, Picked};
+        let now = ctx.input(|i| i.time);
+        ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        if now - self.last_check < 0.2 {
+            return;
+        }
+        self.last_check = now;
+        for p in android::take() {
+            match p {
+                Picked::Sources(paths) => self.add(paths),
+                Picked::Reference(row, path) => self.use_reference(row, &path),
+                Picked::Saved(name) => self.messages.push(format!("Saved a copy: {name}")),
+                Picked::Error(e) => self.notices.push(e),
+            }
+        }
+        self.insets = android::insets();
+        let dark = android::dark_mode();
+        if self.dark != Some(dark) {
+            self.dark = Some(dark);
+            ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+            android::set_bars_theme(dark);
+        }
+    }
+
+    fn send(&mut self, path: PathBuf, to_barley: bool) {
+        #[cfg(target_os = "android")]
+        {
+            let r = if to_barley { crate::android::send_to_barley(&path) } else { crate::android::save_copy(&path) };
+            if let Err(e) = r {
+                self.notices.push(e);
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = to_barley;
+            self.sent.push(path);
+        }
+    }
+
+    /// Android's Back: close what is open, else leave.
+    #[cfg(target_os = "android")]
+    fn back(&mut self, ctx: &egui::Context) {
+        if !ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::BrowserBack)) {
+            return;
+        }
+        if let Some(id) = ctx.memory(|m| m.focused()) {
+            ctx.memory_mut(|m| m.surrender_focus(id));
+        } else if egui::Popup::is_any_open(ctx) {
+            egui::Popup::close_all(ctx);
+        } else {
+            crate::android::leave();
         }
     }
 
@@ -204,21 +364,30 @@ impl ConvertApp {
 
     fn poll(&mut self) {
         let Some(rx) = &self.worker else { return };
+        let mut got = vec![];
         loop {
             match rx.try_recv() {
-                Ok((i, st)) => {
-                    if let Some(r) = self.rows.get_mut(i) {
-                        if matches!(st, Status::Done(_)) {
-                            r.selected = false;
-                        }
-                        r.status = st;
-                    }
-                }
+                Ok(m) => got.push(m),
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.worker = None;
                     break;
                 }
+            }
+        }
+        for (i, st) in got {
+            let bible = match &st {
+                Status::Done(d) if self.rows.get(i).is_some_and(|r| r.item.kind == Kind::Bible) => Some(d.path.clone()),
+                _ => None,
+            };
+            if let Some(r) = self.rows.get_mut(i) {
+                if matches!(st, Status::Done(_)) {
+                    r.selected = false;
+                }
+                r.status = st;
+            }
+            if let Some(p) = bible {
+                self.offer_reference(&p);
             }
         }
     }
@@ -234,23 +403,18 @@ impl ConvertApp {
         egui::Panel::top("top").show(ui, |ui| {
             ui.add_space(8.0);
             ui.heading("Sheaf Converter");
-            ui.label("Make Sheaf files from books, Bibles, commentaries and dictionaries you have, to read in Barley or any other Sheaf reader. Files locked with DRM (copy protection) are refused.");
-            ui.label(RichText::new("Look in Barley's library first (Library › Online repositories): what's there was converted with more care, checked against other editions and signed, so it's better than a copy made here.").strong());
+            if !self.phone || self.rows.is_empty() {
+                ui.label("Make Sheaf files from books, Bibles, commentaries and dictionaries you have, to read in Barley or any other Sheaf reader. Files locked with DRM (copy protection) are refused.");
+                ui.label(RichText::new("Look in Barley's library first (Library › Online repositories): what's there was converted with more care, checked against other editions and signed, so it's better than a copy made here.").strong());
+            }
             ui.add_space(4.0);
             ui.add_enabled_ui(!busy, |ui| {
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button("Add files…").clicked()
-                        && let Some(files) = rfd::FileDialog::new()
-                            .add_filter("Books, modules and commentaries", &["epub", "zip", "xml", "thml"])
-                            .add_filter("All files", &["*"])
-                            .pick_files()
-                    {
-                        self.add(files);
+                    if ui.button("Add files…").clicked() {
+                        self.ask_sources(false);
                     }
-                    if ui.button("Add a folder…").clicked()
-                        && let Some(dirs) = rfd::FileDialog::new().pick_folders()
-                    {
-                        self.add(dirs);
+                    if ui.button("Add a folder…").clicked() {
+                        self.ask_sources(true);
                     }
                     for lib in self.libraries.clone() {
                         if ui.button("Add my SWORD library").on_hover_text(lib.display().to_string()).clicked() {
@@ -258,6 +422,9 @@ impl ConvertApp {
                         }
                     }
                 });
+                if self.phone {
+                    return;
+                }
                 ui.horizontal(|ui| {
                     let label = ui.label("or a path:");
                     let w = (ui.available_width() - 70.0).max(120.0);
@@ -272,7 +439,7 @@ impl ConvertApp {
             });
             let mut dismiss = None;
             for (i, n) in self.notices.iter().enumerate() {
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     if ui.small_button("Dismiss").clicked() {
                         dismiss = Some(i);
                     }
@@ -282,16 +449,32 @@ impl ConvertApp {
             if let Some(i) = dismiss {
                 self.notices.remove(i);
             }
+            let mut dismiss = None;
+            for (i, n) in self.messages.iter().enumerate() {
+                ui.horizontal_wrapped(|ui| {
+                    if ui.small_button("Dismiss").clicked() {
+                        dismiss = Some(i);
+                    }
+                    ui.colored_label(green(ui), n);
+                });
+            }
+            if let Some(i) = dismiss {
+                self.messages.remove(i);
+            }
             ui.add_space(6.0);
         });
 
         egui::Panel::bottom("bottom").show(ui, |ui| {
             ui.add_space(6.0);
-            ui.add_enabled_ui(!busy, |ui| {
+            ui.add_enabled_ui(!busy && !self.phone, |ui| {
+                if self.phone {
+                    return;
+                }
                 ui.horizontal(|ui| {
                     let label = ui.label("Save in");
                     let w = (ui.available_width() - 100.0).max(120.0);
                     ui.add(egui::TextEdit::singleline(&mut self.out_dir).hint_text("a folder").desired_width(w)).labelled_by(label.id);
+                    #[cfg(not(target_os = "android"))]
                     if ui.button("Choose…").clicked() {
                         let mut d = rfd::FileDialog::new();
                         if Path::new(self.out_dir.trim()).is_dir() {
@@ -320,7 +503,10 @@ impl ConvertApp {
                 }
                 let finished = self.rows.iter().any(|r| matches!(r.status, Status::Done(_)));
                 if ui.add_enabled(!busy && finished, egui::Button::new("Remove finished")).clicked() {
-                    self.rows.retain(|r| !matches!(r.status, Status::Done(_)));
+                    let gone: Vec<usize> = (0..self.rows.len()).filter(|&i| matches!(self.rows[i].status, Status::Done(_))).rev().collect();
+                    for i in gone {
+                        self.remove(i);
+                    }
                 }
             });
             ui.add_space(6.0);
@@ -328,32 +514,40 @@ impl ConvertApp {
 
         egui::CentralPanel::default_margins().show(ui, |ui| {
             if self.rows.is_empty() {
-                welcome(ui);
+                egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| welcome(ui, self.phone));
                 return;
             }
             let mut actions = vec![];
             let refs = &self.references;
+            let phone = self.phone;
+            let keyboard = self.insets[2];
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
                 for (i, row) in self.rows.iter_mut().enumerate() {
-                    row_ui(ui, i, row, refs, busy, &mut actions);
+                    row_ui(ui, i, row, refs, busy, phone, &mut actions);
                     ui.add_space(6.0);
+                }
+                // a phone's keyboard covers the lower half: keep the field
+                // being typed in above it
+                if phone
+                    && let Some(id) = ui.memory(|m| m.focused())
+                    && let Some(r) = ui.ctx().read_response(id)
+                    && keyboard > 0.0
+                    && !ui.clip_rect().contains_rect(r.rect)
+                {
+                    ui.scroll_to_rect(r.rect, Some(egui::Align::Center));
                 }
             });
             for a in actions {
                 match a {
-                    Action::Remove(i) => {
-                        self.rows.remove(i);
-                    }
+                    Action::Remove(i) => self.remove(i),
+                    Action::SendToBarley(p) => self.send(p, true),
+                    Action::SaveCopy(p) => self.send(p, false),
                     Action::OpenFolder(p) => {
                         if let Err(e) = open_folder(&p) {
                             self.notices.push(e);
                         }
                     }
-                    Action::ChooseReference(i) => {
-                        if let Some(p) = rfd::FileDialog::new().add_filter("Sheaf Bibles", &["sheaf"]).pick_file() {
-                            self.use_reference(i, &p);
-                        }
-                    }
+                    Action::ChooseReference(i) => self.ask_reference(i),
                 }
             }
         });
@@ -368,14 +562,79 @@ pub static FRAMES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::
 
 impl eframe::App for ConvertApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.show(ui);
+        #[cfg(target_os = "android")]
+        {
+            self.android_poll(ui.ctx());
+            self.back(ui.ctx());
+        }
+        self.show_inset(ui);
+        #[cfg(target_os = "android")]
+        {
+            // the keyboard for a focused text field: shown again when the
+            // field is tapped, in case it was put away
+            let typing = ui.ctx().output(|o| o.ime.is_some());
+            if typing != self.typing || (typing && ui.ctx().input(|i| i.pointer.any_pressed())) {
+                self.typing = typing;
+                crate::android::set_typing(typing);
+            }
+        }
         FRAMES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Android: what the keyboard typed, through `TextInput.java`.
+    #[cfg(target_os = "android")]
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if !self.typing_started {
+            self.typing_started = true;
+            if let Err(e) = crate::android::start_typing(ctx) {
+                crate::android::log(&format!("typing: {e}"));
+            }
+        }
+        raw.events.extend(crate::android::typed());
     }
 }
 
-fn welcome(ui: &mut egui::Ui) {
+impl ConvertApp {
+    /// The window inside the space the system bars and the keyboard leave
+    /// (Android draws apps under them).
+    pub fn show_inset(&mut self, ui: &mut egui::Ui) {
+        let [t, r, b, l] = self.insets;
+        if t + r + b + l == 0.0 {
+            return self.show(ui);
+        }
+        let full = ui.max_rect();
+        ui.painter().rect_filled(full, 0.0, ui.visuals().panel_fill);
+        let rect = egui::Rect::from_min_max(full.min + egui::vec2(l, t), full.max - egui::vec2(r, b));
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect), |ui| {
+            ui.set_clip_rect(rect);
+            self.show(ui)
+        });
+    }
+
+    /// Remove a row. On a phone its converted file goes too: it lives in
+    /// the app's own folder, and was sent to Barley or saved elsewhere.
+    fn remove(&mut self, i: usize) {
+        if i >= self.rows.len() {
+            return;
+        }
+        let row = self.rows.remove(i);
+        if self.phone
+            && let Status::Done(d) = row.status
+        {
+            let _ = std::fs::remove_file(&d.path);
+            self.references.retain(|r| r.path != d.path);
+            for r in &mut self.rows {
+                if r.item.reference.as_ref() == Some(&d.path) {
+                    r.item.reference = None;
+                }
+            }
+        }
+    }
+}
+
+fn welcome(ui: &mut egui::Ui, phone: bool) {
     ui.add_space(16.0);
-    ui.label(RichText::new("Drop files or folders here, or add them with the buttons above.").size(17.0));
+    ui.label(RichText::new(if phone { "Add files or a folder with the buttons above, or share them to the converter from another app." } else { "Drop files or folders here, or add them with the buttons above." }).size(17.0));
     ui.add_space(10.0);
     ui.label("It converts:");
     for (what, how) in [
@@ -391,64 +650,108 @@ fn welcome(ui: &mut egui::Ui) {
     }
     ui.add_space(10.0);
     ui.label("You'll say what licence each one has: public domain, your own copy for your own reading, or another licence. Nothing is converted without one.");
-    ui.label("Books: you can fix the author and translator, and leave out parts such as a publisher's notes or an index. Bibles: the verse numbering is checked against a Bible you have in Barley, such as the KJV or BSB, to find verses that would show beside the wrong verse.");
-    ui.label("In Barley, open the new file with Library › Add my own file…");
+    if phone {
+        ui.label("Books: you can fix the author and translator, and leave out parts such as a publisher's notes or an index. Bibles: the verse numbering can be checked against a Bible with the KJV's numbering, to find verses that would show beside the wrong verse. Convert CrossWire's KJV module first, and the Bibles after it are checked against it.");
+        ui.label("When a file is done, send it to Barley, or save a copy. The converter keeps its own copies only while it is open.");
+    } else {
+        ui.label("Books: you can fix the author and translator, and leave out parts such as a publisher's notes or an index. Bibles: the verse numbering is checked against a Bible you have in Barley, such as the KJV or BSB, to find verses that would show beside the wrong verse.");
+        ui.label("In Barley, open the new file with Library › Add my own file…");
+    }
 }
 
-fn row_ui(ui: &mut egui::Ui, i: usize, row: &mut Row, refs: &[Reference], busy: bool, actions: &mut Vec<Action>) {
+fn row_ui(ui: &mut egui::Ui, i: usize, row: &mut Row, refs: &[Reference], busy: bool, phone: bool, actions: &mut Vec<Action>) {
     let red = red(ui);
     let green = green(ui);
     let orange = orange(ui);
     egui::Frame::group(ui.style()).inner_margin(10.0).show(ui, |ui| {
         ui.set_width(ui.available_width());
         let item = &mut row.item;
-        ui.horizontal(|ui| {
-            let title = RichText::new(&item.title).strong().size(16.5);
+        let title = RichText::new(&item.title).strong().size(16.5);
+        let kind = RichText::new(format!("{}, {}", item.kind.name(), item.input.format())).weak();
+        let status = |ui: &mut egui::Ui, status: &Status| match status {
+            Status::Ready => {}
+            Status::Waiting => {
+                ui.label("waiting");
+            }
+            Status::Converting => {
+                ui.spinner();
+                ui.label("converting");
+            }
+            Status::Done(d) if d.warning.is_some() => {
+                ui.colored_label(orange, "done: see the warning");
+            }
+            Status::Done(_) => {
+                ui.colored_label(green, "done");
+            }
+            Status::Failed(_) => {
+                ui.colored_label(red, "not converted");
+            }
+        };
+        if phone {
+            // a phone is narrow: the title on its own lines, then the rest
             if item.refused.is_none() {
                 ui.add_enabled(!busy, egui::Checkbox::new(&mut row.selected, title));
             } else {
                 ui.label(title);
             }
-            ui.label(RichText::new(format!("{}, {}", item.kind.name(), item.input.format())).weak());
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add_enabled(!busy, egui::Button::new("Remove").small()).clicked() {
-                    actions.push(Action::Remove(i));
-                }
-                match &row.status {
-                    Status::Ready => {}
-                    Status::Waiting => {
-                        ui.label("waiting");
+            ui.horizontal(|ui| {
+                ui.label(kind);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add_enabled(!busy, egui::Button::new("Remove").small()).clicked() {
+                        actions.push(Action::Remove(i));
                     }
-                    Status::Converting => {
-                        ui.spinner();
-                        ui.label("converting");
-                    }
-                    Status::Done(d) if d.warning.is_some() => {
-                        ui.colored_label(orange, "done: see the warning");
-                    }
-                    Status::Done(_) => {
-                        ui.colored_label(green, "done");
-                    }
-                    Status::Failed(_) => {
-                        ui.colored_label(red, "not converted");
-                    }
-                }
+                });
             });
-        });
-        ui.label(RichText::new(&item.origin).weak().small());
+            if !matches!(row.status, Status::Ready) {
+                ui.horizontal(|ui| status(ui, &row.status));
+            }
+        } else {
+            ui.horizontal(|ui| {
+                if item.refused.is_none() {
+                    ui.add_enabled(!busy, egui::Checkbox::new(&mut row.selected, title));
+                } else {
+                    ui.label(title);
+                }
+                ui.label(kind);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.add_enabled(!busy, egui::Button::new("Remove").small()).clicked() {
+                        actions.push(Action::Remove(i));
+                    }
+                    status(ui, &row.status);
+                });
+            });
+        }
+        if phone {
+            // where the converter's copy is means nothing to the user: its name
+            ui.label(RichText::new(source::display_name(Path::new(&item.origin))).weak().small());
+        } else {
+            ui.label(RichText::new(&item.origin).weak().small());
+        }
         for line in &item.info {
             ui.label(RichText::new(line).small());
         }
         match &row.status {
             Status::Done(d) => {
-                ui.horizontal_wrapped(|ui| {
-                    ui.colored_label(green, format!("Saved {} ({})", d.path.display(), size(d.bytes)));
-                    if let Some(dir) = d.path.parent()
-                        && ui.small_button("Show folder").clicked()
-                    {
-                        actions.push(Action::OpenFolder(dir.to_path_buf()));
-                    }
-                });
+                if phone {
+                    ui.colored_label(green, format!("Converted: {} ({})", source::display_name(&d.path), size(d.bytes)));
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button(RichText::new("Send to Barley").strong()).clicked() {
+                            actions.push(Action::SendToBarley(d.path.clone()));
+                        }
+                        if ui.button("Save a copy…").clicked() {
+                            actions.push(Action::SaveCopy(d.path.clone()));
+                        }
+                    });
+                } else {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.colored_label(green, format!("Saved {} ({})", d.path.display(), size(d.bytes)));
+                        if let Some(dir) = d.path.parent()
+                            && ui.small_button("Show folder").clicked()
+                        {
+                            actions.push(Action::OpenFolder(dir.to_path_buf()));
+                        }
+                    });
+                }
                 if let Some(w) = &d.warning {
                     ui.colored_label(orange, w);
                 }
@@ -495,46 +798,61 @@ fn row_ui(ui: &mut egui::Ui, i: usize, row: &mut Row, refs: &[Reference], busy: 
                 Kind::Bible => "Licence, names and verse check",
                 _ => "Licence and names",
             };
-            egui::CollapsingHeader::new(title).id_salt(("details", i)).default_open(unset).show(ui, |ui| details_ui(ui, i, item, refs, actions));
+            egui::CollapsingHeader::new(title).id_salt(("details", i)).default_open(unset).show(ui, |ui| details_ui(ui, i, item, refs, phone, actions));
         });
     });
 }
 
-fn details_ui(ui: &mut egui::Ui, i: usize, item: &mut Item, refs: &[Reference], actions: &mut Vec<Action>) {
+fn details_ui(ui: &mut egui::Ui, i: usize, item: &mut Item, refs: &[Reference], phone: bool, actions: &mut Vec<Action>) {
     licence_ui(ui, i, &mut item.licence, item.stated_text.as_deref(), matches!(item.input, Input::Epub { .. }));
     ui.add_space(8.0);
     ui.label(RichText::new("Names").strong());
-    egui::Grid::new(("names", i)).num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
-        let field = |ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str, width: f32| {
+    // beside their labels in a wide window, under them on a phone
+    let narrow = phone || ui.available_width() < 560.0;
+    let body = |ui: &mut egui::Ui| {
+        let field = |ui: &mut egui::Ui, label: &str, value: &mut String, hint: &str, width: f32, lines: usize| {
             let l = ui.label(label);
-            ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(width)).labelled_by(l.id);
-            ui.end_row();
+            let w = if narrow { ui.available_width() } else { width };
+            let edit = if lines > 1 { egui::TextEdit::multiline(value).desired_rows(lines) } else { egui::TextEdit::singleline(value) };
+            ui.add(edit.hint_text(hint).desired_width(w)).labelled_by(l.id);
+            if narrow {
+                ui.add_space(2.0);
+            } else {
+                ui.end_row();
+            }
         };
         if item.names_editable {
-            field(ui, "Title", &mut item.title, "", 420.0);
-            field(ui, "Short name", &mut item.abbrev, "for tabs, e.g. WEB", 140.0);
-            field(ui, "Language", &mut item.language, "a code such as en, de or he", 140.0);
+            field(ui, "Title", &mut item.title, "", 420.0, 1);
+            field(ui, "Short name", &mut item.abbrev, "for tabs, e.g. WEB", 140.0, 1);
+            field(ui, "Language", &mut item.language, "a code such as en, de or he", 140.0, 1);
             if let Some(b) = &mut item.book {
-                for (label, value) in [("Authors", &mut b.authors), ("Translators", &mut b.translators)] {
-                    let l = ui.label(label);
-                    ui.add(egui::TextEdit::multiline(value).hint_text("one per line").desired_rows(2).desired_width(420.0)).labelled_by(l.id);
-                    ui.end_row();
-                }
-                field(ui, "Year of the edition", &mut b.published, "e.g. 1895", 140.0);
+                field(ui, "Authors", &mut b.authors, "one per line", 420.0, 2);
+                field(ui, "Translators", &mut b.translators, "one per line", 420.0, 2);
+                field(ui, "Year of the edition", &mut b.published, "e.g. 1895", 140.0, 1);
             }
             if matches!(item.input, Input::Usfm { .. } | Input::Thml { .. }) {
-                field(ui, "Where it came from", &mut item.source, "a web address, or the publisher", 420.0);
+                field(ui, "Where it came from", &mut item.source, "a web address, or the publisher", 420.0, 1);
             }
+        } else if narrow {
+            ui.horizontal(|ui| {
+                ui.label("Short name");
+                ui.label(&item.abbrev);
+            });
         } else {
             ui.label("Short name");
             ui.label(&item.abbrev);
             ui.end_row();
         }
-        field(ui, "File name", &mut item.file_name, "", 300.0);
+        field(ui, "File name", &mut item.file_name, "", 300.0, 1);
         if item.names_editable {
-            field(ui, "Resource id", &mut item.id, "e.g. local.usfm.web", 300.0);
+            field(ui, "Resource id", &mut item.id, "e.g. local.usfm.web", 300.0, 1);
         }
-    });
+    };
+    if narrow {
+        ui.vertical(body);
+    } else {
+        egui::Grid::new(("names", i)).num_columns(2).spacing([12.0, 6.0]).show(ui, body);
+    }
     #[cfg(feature = "sword")]
     if let Input::Sword { split_verses, .. } = &mut item.input
         && item.kind == crate::source::Kind::Commentary
@@ -542,19 +860,20 @@ fn details_ui(ui: &mut egui::Ui, i: usize, item: &mut Item, refs: &[Reference], 
         ui.checkbox(split_verses, "Split chapter-long entries at bold \"Verse N.\" markers (for the Treasury of David)");
     }
     if let (Input::Epub { book, .. }, Some(edit)) = (&item.input, item.book.as_mut()) {
-        contents_ui(ui, i, &book.sections, edit);
+        contents_ui(ui, i, &book.sections, edit, phone);
     }
     if item.kind == Kind::Bible {
-        verse_check_ui(ui, i, item, refs, actions);
+        verse_check_ui(ui, i, item, refs, phone, actions);
     }
 }
 
 /// A book's sections, each with a tick: unticked ones are left out.
-fn contents_ui(ui: &mut egui::Ui, i: usize, sections: &[sheaf_import_epub::Section], edit: &mut source::BookEdit) {
+fn contents_ui(ui: &mut egui::Ui, i: usize, sections: &[sheaf_import_epub::Section], edit: &mut source::BookEdit, phone: bool) {
     let n = sections.len();
     let kept = edit.keep.iter().filter(|k| **k).count();
     egui::CollapsingHeader::new(format!("Contents: {kept} of {n} sections kept")).id_salt(("contents", i)).show(ui, |ui| {
-        ui.label(RichText::new("Untick what you don't want, such as a publisher's notes or an index. Right-click a section to leave out everything before or after it.").small());
+        let how = if phone { "Touch and hold" } else { "Right-click" };
+        ui.label(RichText::new(format!("Untick what you don't want, such as a publisher's notes or an index. {how} a section to leave out everything before or after it.")).small());
         ui.horizontal(|ui| {
             if ui.small_button("Keep all").clicked() {
                 edit.keep.fill(true);
@@ -598,7 +917,7 @@ fn contents_ui(ui: &mut egui::Ui, i: usize, sections: &[sheaf_import_epub::Secti
 }
 
 /// Which Bible a new Bible's verse numbering is compared with.
-fn verse_check_ui(ui: &mut egui::Ui, i: usize, item: &mut Item, refs: &[Reference], actions: &mut Vec<Action>) {
+fn verse_check_ui(ui: &mut egui::Ui, i: usize, item: &mut Item, refs: &[Reference], phone: bool, actions: &mut Vec<Action>) {
     ui.add_space(8.0);
     ui.label(RichText::new("Verse numbering").strong());
     ui.label("After converting, each verse is compared with a Bible in the same language that uses the KJV's numbering, to find verses that would show beside the wrong verse of other Bibles.");
@@ -624,7 +943,9 @@ fn verse_check_ui(ui: &mut egui::Ui, i: usize, item: &mut Item, refs: &[Referenc
             actions.push(Action::ChooseReference(i));
         }
     });
-    if refs.is_empty() {
+    if refs.is_empty() && phone {
+        ui.label(RichText::new("No Bible to compare with yet. Choose a .sheaf Bible that uses the KJV's numbering, or convert one here first, such as CrossWire's KJV module: Bibles converted here are offered for the ones after them.").weak());
+    } else if refs.is_empty() {
         ui.label(RichText::new("No Bible to compare with was found in Barley's library. Install the KJV or BSB in Barley, or choose a .sheaf Bible that uses the KJV's numbering.").weak());
     } else if let Some(r) = item.reference.as_ref().and_then(|p| refs.iter().find(|r| &r.path == p))
         && reference::best_for(std::slice::from_ref(r), &item.language).is_none()

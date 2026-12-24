@@ -1,10 +1,14 @@
 [package]
 name = "sheaf-convert"
 description = "Sheaf Converter: turn your own DRM-free books, Bibles, commentaries and dictionaries into Sheaf files"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
+
+[workspace]
+# android/: the native library of the Android app (tools/release-apk.sh)
+members = ["android"]
 
 [[bin]]
 name = "sheaf-convert"
@@ -26,11 +30,21 @@ sheaf-import-commentary = { git = "https://github.com/sheafpack/Sheaf", rev = "a
 sheaf-import-sword = { git = "https://github.com/sheafpack/sheaf-import-sword", rev = "8b072c434d075382de5f9575d1cfa35db4485bbc", optional = true }
 # the UI: pure Rust; wgpu draws with Vulkan, DX12 or GL, whichever the
 # computer has. No default fonts: the bundled Noto fonts (OFL) are used.
+eframe = { version = "0.38", default-features = false }
+# unpacking SWORD and USFM zips
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# screen readers (eframe has them on Android only with GameActivity, and
+# the Android app is a NativeActivity, as Barley)
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "wgpu", "wayland", "x11"] }
 # native file dialogs: Windows' own; on Linux the desktop's portal (no GTK)
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "wayland"] }
-# unpacking SWORD and USFM zips
-zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+# the activity, for calls into MainActivity (the same versions winit uses)
+android-activity = "0.6"
+jni = "0.21.1"
 
 [dev-dependencies]
 egui_kittest = { version = "0.38", features = ["wgpu"] }

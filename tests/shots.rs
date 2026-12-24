@@ -120,4 +120,37 @@ fn shots() {
     h.get_by_label("What was converted").click();
     h.run_steps(30);
     save(&mut h, "7-verse-warning");
+
+    // the phone layout (Android), at a phone's size and scale
+    let phone = |app: ConvertApp| {
+        Harness::builder()
+            .with_size([412.0, 915.0])
+            .with_pixels_per_point(2.625)
+            .with_theme(egui::Theme::Light)
+            .wgpu()
+            .with_context_setup(setup)
+            .build_ui_state(|ui, app: &mut ConvertApp| app.show_inset(ui), app)
+    };
+    let mut h = phone(ConvertApp::phone());
+    h.run();
+    save(&mut h, "8-phone-empty");
+    let mut app = ConvertApp::phone();
+    app.out_dir = common::temp("shots-phone").display().to_string();
+    let mut long = paths.clone();
+    long.retain(|p| p.extension().is_some_and(|e| e == "zip" || e == "epub"));
+    app.add(long);
+    let mut h = phone(app);
+    h.run();
+    save(&mut h, "9-phone-added");
+    h.get_by_label("Public domain: free of copyright, anyone may use and share it").click();
+    h.run();
+    h.get_by_label("Convert 2 items").click();
+    h.step();
+    let start = std::time::Instant::now();
+    while h.state().busy() && start.elapsed().as_secs() < 60 {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    h.run_steps(30);
+    save(&mut h, "10-phone-done");
 }

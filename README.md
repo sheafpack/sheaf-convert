@@ -2,7 +2,7 @@
 
 A small window for turning books, Bibles, commentaries and dictionaries you already have into [Sheaf](https://github.com/sheafpack/Sheaf) files (`.sheaf`), to read in [Barley](https://barleybible.org) or any other Sheaf reader.
 
-One program for Linux and Windows: nothing to install. Unpack it and run `sheaf-convert` (or `sheaf-convert.exe`).
+One program for Linux and Windows: nothing to install. Unpack it and run `sheaf-convert` (or `sheaf-convert.exe`). On Android, install the APK (see [Android](#android)).
 
 **Look in Barley's library first** (Library › Online repositories). What's there was converted with more care, checked against other editions and signed, so it's better than a copy made here. This program is for what the library doesn't have.
 
@@ -44,6 +44,20 @@ Each item is written under a temporary name (`NAME.converting`) beside its final
 
 In Barley, open the new file with **Library › Add my own file…**.
 
+## Android
+
+The same converter as an Android app (`org.sheafpack.convert`, Android 8 or later), signed with the same key as Barley. It asks for no permissions, and needs no Google services.
+
+- **Add files…** and **Add a folder…** open Android's own file picker, which reaches Downloads, SD cards and USB sticks. You can also share EPUBs, zips and XML files to the converter from another app. Whatever you choose is copied into the app's own storage first.
+- When an item is done, **Send to Barley** hands the file to Barley, which then offers it under Library with **Add my own file…**. **Save a copy…** saves it wherever you choose.
+- The converter keeps its copies only while it's open: it clears them when it starts again.
+- For the verse check, choose a `.sheaf` Bible that uses the KJV's numbering with **Choose a Bible file…**. It's kept for later. A Bible with the KJV's numbering that you convert here, such as CrossWire's KJV module, is also offered for the Bibles after it. Android doesn't let one app read another's files, so Barley's own library isn't searched.
+- Drag and drop and "Add my SWORD library" don't exist on Android: pick a module's `.zip` instead.
+
+The app is a NativeActivity (`android/java/…/MainActivity.java`), like Barley. A small Java view (`TextInput.java`) passes the keyboard's text to the window, so accented letters, Hebrew and Greek can be typed. egui supports screen readers on Android only with GameActivity, so the Android app has no screen reader support yet.
+
+Build it with `tools/release-apk.sh --keystore FILE [--target aarch64|x86_64]`, which writes `dist/sheaf-convert-<v>-android-arm64.apk` and its SHA-256. It needs no Gradle: it uses javac, d8, aapt2, zipalign and apksigner from the Android SDK, and the NDK's clang for SQLite. Raise `android/build-number` (the APK's `versionCode`) for every published build.
+
 ## Building
 
 Requires Rust 1.88 or later. On Linux, the window needs the usual desktop libraries (Wayland or X11, and Vulkan or OpenGL drivers). File dialogs use the desktop's portal (`xdg-desktop-portal`); without one, type the path instead.
@@ -65,10 +79,10 @@ The importers are the Sheaf repository's own (`sheaf-import-epub`, `-usfm`, `-co
 ```sh
 cargo test --release
 cargo clippy --all-targets                    # also with --no-default-features
-cargo deny --all-features check licenses
+cargo deny --all-features check licenses     # also with --target aarch64-linux-android
 ```
 
-The tests make small EPUB and USFM sources themselves, and drive the window headless (`tests/ui.rs`). With `SHEAF_TEST_DATA` naming a folder that holds CrossWire's `sword-en/ASV/ASV.zip`, `sword-dict/Easton/Easton.zip`, `sword-comm/MHCC/x` (MHCC.zip unpacked) and CCEL's `ccel-henry/mhc1.xml`, they also convert those real modules. With `SHEAF_TEST_KJV` naming a KJV `.sheaf` file as well, the ASV's verse numbering is checked against it (two verses, Phil 1:16–17, as the Sheaf conformance notes list).
+The tests make small EPUB and USFM sources themselves, and drive the window headless (`tests/ui.rs`), also in the phone layout (`ConvertApp::phone`). With `SHEAF_TEST_DATA` naming a folder that holds CrossWire's `sword-en/ASV/ASV.zip`, `sword-dict/Easton/Easton.zip`, `sword-comm/MHCC/x` (MHCC.zip unpacked) and CCEL's `ccel-henry/mhc1.xml`, they also convert those real modules. With `SHEAF_TEST_KJV` naming a KJV `.sheaf` file as well, the ASV's verse numbering is checked against it (two verses, Phil 1:16–17, as the Sheaf conformance notes list).
 
 Screenshots after UI changes (rendered with wgpu; a software Vulkan such as lavapipe will do):
 
