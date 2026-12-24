@@ -37,6 +37,8 @@ A Bible with Strong's numbers is also checked against a Bible from the project l
 
 Numbers are compared by family: an inflected form's own number in classic Strong's (G5209, "you") and the dictionary form's (G4771) count as the same word, and so do the number words of a numeral such as "45,650", which some taggings give one number. Measured against the BSB, sound Bibles have 0.03–0.6% of verses agreeing poorly and about 92% of their numbers found; the few left are mostly where the two translations are worded differently. CrossWire's ASV and Darby and eBible's WEB have about 4%, mostly in the Psalms, where numbers sit on the wrong verse and on small words. The project library leaves those numbers out. Sheaf's [conformance notes](https://github.com/sheafpack/Sheaf/blob/main/conformance/README.md) have the measurements.
 
+A freer translation leaves more of the original's words unexpressed, or expresses them in other verses, so it finds fewer numbers than a word-for-word one; this lowers the share found, not the warnings, which only numbers out of place set off. Under **Licence, names and verse check** you can choose which Bible to compare with, or not to check. The BSB suits most Bibles; a Bible made from the KJV agrees best with the KJV (the ESV, for instance, agrees better with the BSB). The check only reports: it never changes or removes a number.
+
 ## Licences
 
 Nothing is converted until you say what licence it has. You can choose:
@@ -50,7 +52,7 @@ A note on why the licence applies is kept with the file. Converting never change
 
 ## What happens
 
-Each item is written under a temporary name (`NAME.converting`) beside its final file. The file is opened as readers open it and validated, and only then given its name. A conversion that fails leaves nothing behind. Click **What was converted** to see what was linked or left out: Bible references that couldn't be read for certain, images, notes with nothing to attach to.
+Each item is written under a temporary name (`NAME.converting`) beside its final file. The file is opened as readers open it and validated, and only then given its name. A conversion that fails leaves nothing behind. Click **What was converted** to see what was linked or left out: Bible references that couldn't be read for certain, images, notes with nothing to attach to, and for a SWORD module the text of its introductions outside a heading (front matter, chapter summaries, the letter headings of Psalm 119), titles the module makes up, and figures. Nothing is left out without being listed there. Long lists are shortened on screen; **Save the report…** saves everything as a text file: what was converted into what, its licence, the warnings and every list in full.
 
 In Barley, open the new file with **Library › Add my own file…**.
 

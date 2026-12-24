@@ -161,7 +161,7 @@ public class MainActivity extends android.app.NativeActivity {
             saving = f;
             Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
             i.addCategory(Intent.CATEGORY_OPENABLE);
-            i.setType("application/octet-stream");
+            i.setType(f.getName().endsWith(".txt") ? "text/plain" : "application/octet-stream");
             i.putExtra(Intent.EXTRA_TITLE, f.getName());
             startActivityForResult(i, SAVE_COPY);
         });

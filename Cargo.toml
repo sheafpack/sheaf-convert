@@ -1,7 +1,7 @@
 [package]
 name = "sheaf-convert"
 description = "Sheaf Converter: turn your own DRM-free books, Bibles, commentaries and dictionaries into Sheaf files"
-version = "0.3.3"
+version = "0.3.4"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
@@ -30,7 +30,7 @@ sheaf-import-commentary = { git = "https://github.com/sheafpack/Sheaf", rev = "1
 # Verifying the project library's packs (for the verse check); without
 # `encode`, so no C zstd.
 sheaf-pack = { git = "https://github.com/sheafpack/Sheaf", rev = "1d901a13dc19a77cdd25c67c5a7529d437f94159", default-features = false }
-sheaf-import-sword = { git = "https://github.com/sheafpack/sheaf-import-sword", rev = "c75a4e0de566f9b7e9335a19ed456e1f7b6f5434", optional = true }
+sheaf-import-sword = { git = "https://github.com/sheafpack/sheaf-import-sword", rev = "191fafce56f6a560de0b84e078a01cbfa7bb6384", optional = true }
 # the UI: pure Rust; wgpu draws with Vulkan, DX12 or GL, whichever the
 # computer has. No default fonts: the bundled Noto fonts (OFL) are used.
 eframe = { version = "0.38", default-features = false }

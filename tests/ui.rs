@@ -4,6 +4,7 @@
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use sheaf_convert::app::{ConvertApp, Status, setup};
+use sheaf_convert::source::StrongsRef;
 
 mod common;
 
@@ -262,4 +263,55 @@ fn a_sword_module_can_be_renamed() {
     // its language and id aren't offered for changing
     assert!(h.query_by_label("Resource id").is_none());
     assert!(h.query_by_label("Language").is_none());
+}
+
+/// Which Bible the Strong's numbers are checked against is chosen in the
+/// window: the default, another one with numbers, or none; and a done
+/// item offers its whole report to save.
+#[test]
+fn strongs_reference_is_chosen() {
+    let d = common::temp("ui-strongs");
+    let out = common::temp("ui-strongs-out");
+    let g = |v: usize, i: usize| format!("G{}", 100 * v + i);
+    // two Bibles with these numbers, standing in for ones from signed packs
+    let mut refs = vec![];
+    for (name, abbrev) in [("eng-one", "ONE"), ("eng-two", "TWO")] {
+        let mut r = sheaf_convert::source::find(&[common::jude_tagged(&d, name, &g)]).items.remove(0);
+        r.licence.choice = sheaf_convert::licence::Choice::PublicDomain;
+        let path = sheaf_convert::convert::run(&sheaf_convert::convert::job(&r, &common::temp(&format!("ui-strongs-{name}")), false).unwrap()).unwrap().path;
+        refs.push(sheaf_convert::reference::Reference { path, id: format!("test.{name}"), abbrev: abbrev.into(), title: name.into(), language: "en".into(), strongs: true });
+    }
+    let mut app = app();
+    app.references = refs;
+    app.add(vec![common::jude_tagged(&d, "eng-new", &g)]);
+    app.out_dir = out.display().to_string();
+    app.rows[0].item.licence.choice = sheaf_convert::licence::Choice::PublicDomain;
+    let mut h = harness(app);
+    h.run();
+    h.get_by_label("Licence, names and verse check").click();
+    h.run();
+    h.get_by_label("ONE (the default)").click();
+    h.run();
+    h.get_by_label("TWO: eng-two (en)").click();
+    h.run();
+    assert_eq!(h.state().rows[0].item.strongs, StrongsRef::Chosen(h.state().references[1].path.clone()));
+    h.get_by_label("Convert 1 item").click();
+    wait_until_done(&mut h);
+    let Status::Done(done) = &h.state().rows[0].status else { panic!("not converted") };
+    assert!(done.report.iter().any(|l| l.starts_with("Strong's numbers checked against the TWO")), "{:?}", done.report);
+    h.get_by_label("Save the report…");
+
+    // and none
+    h.get_by_label("TWO: eng-two").click();
+    h.run();
+    h.get_by_label("Don't check").click();
+    h.run();
+    assert_eq!(h.state().rows[0].item.strongs, StrongsRef::Off);
+    h.get_by_label("eng-new").click();
+    h.get_by_label("Replace files that are already there").click();
+    h.run();
+    h.get_by_label("Convert 1 item").click();
+    wait_until_done(&mut h);
+    let Status::Done(done) = &h.state().rows[0].status else { panic!("not converted: {}", if let Status::Failed(e) = &h.state().rows[0].status { e.as_str() } else { "still waiting" }) };
+    assert!(!done.report.iter().any(|l| l.starts_with("Strong's numbers checked")), "{:?}", done.report);
 }

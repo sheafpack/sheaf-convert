@@ -264,10 +264,16 @@ fn strongs_numbers_are_checked() {
 
     // each verse with the numbers of the one before
     let shifted = convert("eng-shifted", &|v, i| g(v.max(2) - 1, i), Some(&reference));
-    let w = shifted.warning.unwrap();
+    let w = shifted.warning.clone().unwrap();
     assert!(w.starts_with("Strong's numbers: 24 verses (96.0%) have numbers that are mostly not in the same verse of the "), "{w}");
     assert!(w.contains("such as Jude 1:2, Jude 1:3, Jude 1:4, Jude 1:5 and 20 more"), "{w}");
     assert!(shifted.report.iter().any(|l| l.contains("fewer than half of their numbers") && l.contains("Jude 1:25")), "{:?}", shifted.report);
+    // the saved report: what was converted into what, the warning, every list whole
+    let text = shifted.report_text();
+    assert!(text.starts_with(&format!("Sheaf Converter {}\nFrom: ", env!("CARGO_PKG_VERSION"))), "{text}");
+    for want in ["Short name: SHIFTED", "Resource id: local.usfm.eng-shifted", "Licence: LicenseRef-public-domain", "\n\nWarning:\nStrong's numbers: 24 verses", "Jude 1:2, Jude 1:3", "Jude 1:24, Jude 1:25\n"] {
+        assert!(text.contains(want), "{want:?} not in {text}");
+    }
 
     // Hebrew numbers in a New Testament verse
     let hebrew = convert("eng-hebrew", &|v, i| if v == 7 { format!("H{}", 100 * v + i) } else { g(v, i) }, Some(&reference));
@@ -310,6 +316,9 @@ fn real_asv_strongs_against_the_bsb() {
     let w = done.warning.clone().unwrap();
     assert!(w.starts_with("Strong's numbers: 1170 verses (3.8%) have numbers that are mostly not in the same verse of the BSB"), "{w}");
     assert!(done_line(&done, "Strong's numbers checked").contains("89.9% of their numbers found"), "{:?}", done.report);
+    // what the module holds that isn't verse text is listed, place by place
+    assert!(done.report.contains(&"left out: words of introductions outside a heading: 5919".to_string()), "{:?}", done.report);
+    assert!(done.report.iter().any(|l| l.starts_with("  Psalms 119 (") && l.contains("ALEPH")), "{:?}", done.report);
     assert_eq!(meta(&done.path, "resource.abbreviation").as_deref(), Some("ASV1901"));
     assert_eq!(meta(&done.path, "resource.title").as_deref(), Some("American Standard Version, 1901"));
     assert_eq!(meta(&done.path, "resource.id").as_deref(), Some("org.crosswire.asv"));

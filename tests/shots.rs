@@ -147,6 +147,27 @@ fn shots() {
     h.run_steps(30);
     save(&mut h, "12-strongs-warning");
 
+    // a SWORD module's report: what is left out, shortened on screen
+    if let Some(asv) = paths.iter().find(|p| p.extension().is_some_and(|e| e == "zip")) {
+        let mut app = ConvertApp::new();
+        app.add(vec![asv.clone()]);
+        app.out_dir = common::temp("shots-asv").display().to_string();
+        app.rows[0].item.licence.choice = sheaf_convert::licence::Choice::PublicDomain;
+        let mut h = harness_sized(app, egui::Theme::Light, 2400.0);
+        h.run();
+        h.get_by_label("Convert 1 item").click();
+        h.step();
+        let start = std::time::Instant::now();
+        while h.state().busy() && start.elapsed().as_secs() < 300 {
+            h.step();
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        h.run_steps(30);
+        h.get_by_label("What was converted").click();
+        h.run_steps(30);
+        save(&mut h, "13-sword-report");
+    }
+
     // the phone layout (Android), at a phone's size and scale
     let phone = |app: ConvertApp| {
         Harness::builder()

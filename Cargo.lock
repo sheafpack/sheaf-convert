@@ -2994,7 +2994,7 @@ dependencies = [
 
 [[package]]
 name = "sheaf-convert"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "android-activity",
  "eframe",
@@ -3013,7 +3013,7 @@ dependencies = [
 
 [[package]]
 name = "sheaf-convert-android"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "android-activity",
  "eframe",
@@ -3059,7 +3059,7 @@ dependencies = [
 [[package]]
 name = "sheaf-import-sword"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/sheaf-import-sword?rev=c75a4e0de566f9b7e9335a19ed456e1f7b6f5434#c75a4e0de566f9b7e9335a19ed456e1f7b6f5434"
+source = "git+https://github.com/sheafpack/sheaf-import-sword?rev=191fafce56f6a560de0b84e078a01cbfa7bb6384#191fafce56f6a560de0b84e078a01cbfa7bb6384"
 dependencies = [
  "anyhow",
  "clap",

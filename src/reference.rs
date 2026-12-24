@@ -298,10 +298,10 @@ pub fn check_strongs(reference: &Path, bible: &Path, language: &str) -> Result<O
         format!("{}{more}", shown.join(", "))
     };
     if !c.poor.is_empty() {
-        lines.push(format!("  fewer than half of their numbers in the {name}'s verse: {}", list(&c.poor, 40)));
+        lines.push(format!("  fewer than half of their numbers in the {name}'s verse: {}", list(&c.poor, c.poor.len())));
     }
     if c.other_lexicon > 0 {
-        lines.push(format!("  numbers from the other lexicon (Hebrew in the New Testament, or Greek in the Old): {} in {}", c.other_lexicon, list(&c.other_lexicon_verses, 20)));
+        lines.push(format!("  numbers from the other lexicon (Hebrew in the New Testament, or Greek in the Old): {} in {}", c.other_lexicon, list(&c.other_lexicon_verses, c.other_lexicon_verses.len())));
     }
     let mut problems = vec![];
     if c.poor.len() as f64 > STRONGS_POOR * c.compared as f64 {
@@ -349,5 +349,16 @@ mod tests {
         assert_eq!(initials("Berean Standard Bible").as_deref(), Some("BSB"));
         assert_eq!(initials("Majority Standard Bible").as_deref(), Some("MSB"));
         assert_eq!(initials("Bible"), None);
+    }
+
+    #[test]
+    fn strongs_reference_choice() {
+        use crate::source::StrongsRef;
+        let tagged = |id: &str| Reference { path: PathBuf::from(id), strongs: true, ..r(id, "en") };
+        let refs = [tagged("org.ebible.eng-kjv2006"), tagged("com.bereanbible.bsb"), r("plain", "en")];
+        assert_eq!(StrongsRef::Default.resolve(&refs).unwrap().id, "com.bereanbible.bsb", "the BSB by default");
+        assert_eq!(StrongsRef::Chosen(PathBuf::from("org.ebible.eng-kjv2006")).resolve(&refs).unwrap().id, "org.ebible.eng-kjv2006");
+        assert!(StrongsRef::Chosen(PathBuf::from("plain")).resolve(&refs).is_none(), "only a Bible with numbers");
+        assert!(StrongsRef::Off.resolve(&refs).is_none());
     }
 }

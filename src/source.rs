@@ -78,6 +78,8 @@ pub struct Item {
     /// Bibles: the Bible to check the verse numbering against, if any
     /// ([`crate::reference`]).
     pub reference: Option<PathBuf>,
+    /// Which Bible its Strong's numbers are compared with.
+    pub strongs: StrongsRef,
 }
 
 /// What can be changed about a book before it is converted.
@@ -111,6 +113,29 @@ pub fn lines(s: &str) -> Vec<String> {
 }
 
 /// A folder made for an unpacked zip, removed when dropped.
+/// Which Bible a new Bible's Strong's numbers are compared with.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub enum StrongsRef {
+    /// The best one there is ([`crate::reference::for_strongs`]: the BSB first).
+    #[default]
+    Default,
+    /// Not compared.
+    Off,
+    /// This one.
+    Chosen(PathBuf),
+}
+
+impl StrongsRef {
+    /// The Bible to compare with, among these references.
+    pub fn resolve<'a>(&self, refs: &'a [crate::reference::Reference]) -> Option<&'a crate::reference::Reference> {
+        match self {
+            StrongsRef::Default => crate::reference::for_strongs(refs),
+            StrongsRef::Off => None,
+            StrongsRef::Chosen(p) => refs.iter().find(|r| &r.path == p && r.strongs),
+        }
+    }
+}
+
 pub struct TempDir(PathBuf);
 
 impl TempDir {
@@ -359,6 +384,7 @@ fn epub_item(path: &Path) -> Result<Item, String> {
         info,
         book: Some(BookEdit { authors: m.authors.join("\n"), translators: m.translators.join("\n"), published: String::new(), keep: vec![true; book.sections.len()] }),
         reference: None,
+        strongs: StrongsRef::Default,
         input: Input::Epub { path: path.to_path_buf(), book: Arc::new(book) },
     })
 }
@@ -380,6 +406,7 @@ fn usfm_item(dir: &Path, files: Vec<PathBuf>) -> Item {
         info: vec![format!("{} book file{}", files.len(), if files.len() == 1 { "" } else { "s" })],
         book: None,
         reference: None,
+        strongs: StrongsRef::Default,
         input: Input::Usfm { files },
     };
     name_usfm(&mut item, &display_name(dir));
@@ -424,6 +451,7 @@ fn thml_item(files: Vec<PathBuf>) -> Item {
         info: vec![format!("{} volume file{}", files.len(), if files.len() == 1 { "" } else { "s" })],
         book: None,
         reference: None,
+        strongs: StrongsRef::Default,
         input: Input::Thml { files },
     }
 }
@@ -499,6 +527,7 @@ fn sword_items(root: &Path, label: &str, f: &mut Found) -> Result<(), String> {
             info: vec![info.join(", ")].into_iter().filter(|s| !s.is_empty()).collect(),
             book: None,
             reference: None,
+            strongs: StrongsRef::Default,
             input: Input::Sword { module: m, split_verses: false },
         });
     }

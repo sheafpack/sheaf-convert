@@ -21,6 +21,8 @@ pub struct Job {
     /// Write over a file that is already there.
     pub replace: bool,
     pub book: Option<BookEdit>,
+    /// Where it came from (a file name or path), for the report.
+    pub origin: String,
     /// A Bible to check the verse numbering against.
     pub reference: Option<PathBuf>,
     /// A Bible to check Strong's numbers against (any language), if the
@@ -32,6 +34,9 @@ pub struct Job {
 pub struct Done {
     pub path: PathBuf,
     pub bytes: u64,
+    /// What was converted into what: names, licence, source (the saved
+    /// report's opening).
+    pub summary: Vec<String>,
     /// What was converted, and anything left out or not linked.
     pub report: Vec<String>,
     /// Something to look at before using the file (e.g. verses out of place).
@@ -74,6 +79,7 @@ pub fn job(item: &Item, out_dir: &Path, replace: bool) -> Result<Job, String> {
     }
     Ok(Job {
         book: item.book.clone(),
+        origin: item.origin.clone(),
         reference: item.reference.clone(),
         strongs_reference: None,
         input: item.input.clone(),
@@ -136,7 +142,35 @@ pub fn run(job: &Job) -> Result<Done, String> {
             (a, b) => a.or(b),
         };
     }
-    Ok(Done { path: job.out.clone(), bytes, report, warning })
+    let l = &job.licence;
+    let summary = vec![
+        format!("Sheaf Converter {}", env!("CARGO_PKG_VERSION")),
+        format!("From: {}", job.origin),
+        format!("Saved as: {} ({bytes} bytes)", job.out.display()),
+        format!("Title: {}", job.title),
+        format!("Short name: {}", job.abbrev),
+        format!("Resource id: {}", job.id),
+        format!("Language: {}", job.language),
+        format!("Licence: {} (allows: {}){}", l.spdx, l.permitted_uses, l.notes.as_deref().map(|n| format!("; notes: {n}")).unwrap_or_default()),
+    ];
+    Ok(Done { path: job.out.clone(), bytes, summary, report, warning })
+}
+
+impl Done {
+    /// Everything about the conversion as text, to save beside the file:
+    /// the window shortens long lists, this keeps them whole.
+    pub fn report_text(&self) -> String {
+        let mut out = self.summary.join("\n");
+        if let Some(w) = &self.warning {
+            out.push_str(&format!("\n\nWarning:\n{w}"));
+        }
+        out.push_str("\n\nWhat was converted:\n");
+        for line in &self.report {
+            out.push_str(line);
+            out.push('\n');
+        }
+        out
+    }
 }
 
 /// Where a file is written before it is checked: beside it, `NAME.converting`.
@@ -183,12 +217,13 @@ pub fn keep_sections(sections: &[sheaf_import_epub::Section], keep: &[bool]) -> 
     Ok(out)
 }
 
-fn some_list(label: &str, v: &[String], max: usize) -> Option<String> {
+/// A labelled list, all of it: the window shortens long lines, the saved
+/// report keeps everything.
+fn some_list(label: &str, v: &[String]) -> Option<String> {
     if v.is_empty() {
         return None;
     }
-    let more = if v.len() > max { format!(" … and {} more", v.len() - max) } else { String::new() };
-    Some(format!("{label} ({}): {}{more}", v.len(), v[..v.len().min(max)].join(", ")))
+    Some(format!("{label} ({}): {}", v.len(), v.join(", ")))
 }
 
 fn write(job: &Job, out: &Path) -> Result<Vec<String>, String> {
@@ -226,7 +261,7 @@ fn write(job: &Job, out: &Path) -> Result<Vec<String>, String> {
             if s.images > 0 {
                 r.push(format!("images left out: {}", s.images));
             }
-            r.extend(some_list("sections left out (only a heading)", &s.empty_sections, 6));
+            r.extend(some_list("sections left out (only a heading)", &s.empty_sections));
             if w.dead_links > 0 {
                 r.push(format!("links left as plain text: {}", w.dead_links));
             }
@@ -260,14 +295,14 @@ fn write(job: &Job, out: &Path) -> Result<Vec<String>, String> {
                 r.push(format!(
                     "{} verses matched to the KJV's numbering; these chapters are numbered differently and keep their own numbers: {}",
                     st.mapped_verses,
-                    st.unmapped_chapters.iter().take(20).cloned().collect::<Vec<_>>().join(", ")
+                    st.unmapped_chapters.join(", ")
                 ));
             }
-            r.extend(some_list("files skipped", &st.skipped_files, 6));
+            r.extend(some_list("files skipped", &st.skipped_files));
             if !st.unknown_markers.is_empty() {
                 r.push(format!("unknown markers (text kept): {}", st.unknown_markers.keys().cloned().collect::<Vec<_>>().join(" ")));
             }
-            r.extend(some_list("text outside any verse", &st.text_outside_verses, 3));
+            r.extend(some_list("text outside any verse", &st.text_outside_verses));
             Ok(r)
         }
         Input::Thml { files } => {
@@ -298,8 +333,8 @@ fn write(job: &Job, out: &Path) -> Result<Vec<String>, String> {
             if !st.rights.is_empty() {
                 r.push(format!("rights stated in the files: {}", st.rights.join(" | ")));
             }
-            r.extend(some_list("cited references left without a link", &st.bad_refs, 4));
-            r.extend(some_list("verses no section covers", &w.uncovered, 12));
+            r.extend(some_list("cited references left without a link", &st.bad_refs));
+            r.extend(some_list("verses no section covers", &w.uncovered));
             Ok(r)
         }
     }
@@ -324,7 +359,7 @@ fn sword(m: &sheaf_import_sword::Module, split_verses: bool, l: &Licence, job: &
         if st.mixed > 0 {
             r.push(format!("empty entries left out: {}", st.mixed));
         }
-        r.extend(some_list("references without a link", &st.bad_refs, 6));
+        r.extend(some_list("references without a link", &st.bad_refs));
         if w.dead_links > 0 {
             r.push(format!("links to entries that don't exist (kept as text): {}", w.dead_links));
         }
@@ -336,12 +371,14 @@ fn sword(m: &sheaf_import_sword::Module, split_verses: bool, l: &Licence, job: &
         r.push(format!("entries {}, words {}, references {}, footnotes {}", st.entries, st.words, st.refs, st.footnotes));
         r.push(format!("verses in no entry (of the books covered): {}", st.uncovered));
         if split_verses {
-            r.push(format!("verse markers: {} ({} refused)", st.markers, st.bad_markers.len()));
+            r.push(format!("verse markers: {} ({} refused, kept as text)", st.markers, st.bad_markers.len()));
+            r.extend(some_list("verse markers refused", &st.bad_markers));
         }
-        r.extend(some_list("references without a link", &st.bad_refs, 6));
+        r.extend(some_list("references without a link", &st.bad_refs));
         if !st.unknown_elements.is_empty() {
             r.push(format!("unknown markup (text kept): {}", st.unknown_elements.keys().cloned().collect::<Vec<_>>().join(" ")));
         }
+        r.extend(left_out(&st.left_out));
     } else {
         if split_verses {
             return Err("splitting at verse markers is for commentaries".into());
@@ -359,6 +396,19 @@ fn sword(m: &sheaf_import_sword::Module, split_verses: bool, l: &Licence, job: &
         if !st.unknown_elements.is_empty() {
             r.push(format!("unknown markup (text kept): {}", st.unknown_elements.keys().cloned().collect::<Vec<_>>().join(" ")));
         }
+        r.extend(left_out(&st.left_out));
+        if !st.intros_left_out.is_empty() {
+            r.push(format!("introductions left out (their text outside a heading isn't verse text), in {} places:", st.intros_left_out.len()));
+            for (place, words, start) in &st.intros_left_out {
+                r.push(format!("  {place} ({words} word{}): {start}…", if *words == 1 { "" } else { "s" }));
+            }
+        }
     }
     Ok(r)
+}
+
+/// What an importer left out, by kind.
+#[cfg(feature = "sword")]
+fn left_out(counts: &std::collections::BTreeMap<&'static str, usize>) -> Vec<String> {
+    counts.iter().map(|(what, n)| format!("left out: {what}: {n}")).collect()
 }

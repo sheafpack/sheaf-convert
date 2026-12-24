@@ -9,7 +9,7 @@ use eframe::egui::{self, Color32, RichText};
 use crate::convert::{self, Done};
 use crate::licence::{COMMON, Choice, LicenceEdit, Uses, check_spdx};
 use crate::reference::{self, Reference};
-use crate::source::{self, Input, Item, Kind, TempDir};
+use crate::source::{self, Input, Item, Kind, StrongsRef, TempDir};
 
 pub enum Status {
     Ready,
@@ -110,12 +110,23 @@ fn green(ui: &egui::Ui) -> Color32 {
     if ui.visuals().dark_mode { Color32::from_rgb(0x7e, 0xd6, 0x95) } else { GREEN }
 }
 
+/// How much of a report the window shows: lines, and characters a line.
+const REPORT_LINES: usize = 40;
+const REPORT_LINE_CHARS: usize = 400;
+
+/// `ESV.sheaf` → `ESV.report.txt`.
+pub fn report_name(converted: &Path) -> String {
+    let stem = converted.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "conversion".into());
+    format!("{stem}.report.txt")
+}
+
 enum Action {
     Remove(usize),
     OpenFolder(PathBuf),
     ChooseReference(usize),
     SendToBarley(PathBuf),
     SaveCopy(PathBuf),
+    SaveReport(usize),
 }
 
 impl ConvertApp {
@@ -317,6 +328,35 @@ impl ConvertApp {
         }
     }
 
+    /// Save a finished item's whole report as a text file: the system's
+    /// save dialog on a computer (beside the converted file at first),
+    /// Android's on a phone.
+    pub fn save_report(&mut self, i: usize) {
+        let Some(Status::Done(d)) = self.rows.get(i).map(|r| &r.status) else { return };
+        let (text, name) = (d.report_text(), report_name(&d.path));
+        #[cfg(target_os = "android")]
+        {
+            let p = crate::android::converted_dir().join(&name);
+            let r = std::fs::write(&p, text).map_err(|e| format!("The report couldn't be written: {e}")).and_then(|()| crate::android::save_copy(&p));
+            if let Err(e) = r {
+                self.notices.push(e);
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let mut dialog = rfd::FileDialog::new().set_file_name(&name).add_filter("Text", &["txt"]);
+            if let Some(dir) = d.path.parent() {
+                dialog = dialog.set_directory(dir);
+            }
+            if let Some(p) = dialog.save_file() {
+                match std::fs::write(&p, text) {
+                    Ok(()) => self.messages.push(format!("Saved the report: {}", p.display())),
+                    Err(e) => self.notices.push(format!("The report couldn't be saved: {}: {e}", p.display())),
+                }
+            }
+        }
+    }
+
     /// Android's Back: close what is open, else leave.
     #[cfg(target_os = "android")]
     fn back(&mut self, ctx: &egui::Context) {
@@ -350,7 +390,7 @@ impl ConvertApp {
             }
             let job = convert::job(&row.item, &out_dir, self.replace).map(|mut job| {
                 if row.item.kind == Kind::Bible {
-                    job.strongs_reference = reference::for_strongs(&self.references).map(|r| r.path.clone());
+                    job.strongs_reference = row.item.strongs.resolve(&self.references).map(|r| r.path.clone());
                 }
                 job
             });
@@ -567,6 +607,7 @@ impl ConvertApp {
                     Action::Remove(i) => self.remove(i),
                     Action::SendToBarley(p) => self.send(p, true),
                     Action::SaveCopy(p) => self.send(p, false),
+                    Action::SaveReport(i) => self.save_report(i),
                     Action::OpenFolder(p) => {
                         if let Err(e) = open_folder(&p) {
                             self.notices.push(e);
@@ -647,7 +688,15 @@ impl ConvertApp {
             && let Status::Done(d) = row.status
         {
             let _ = std::fs::remove_file(&d.path);
+            if let Some(dir) = d.path.parent() {
+                let _ = std::fs::remove_file(dir.join(report_name(&d.path)));
+            }
             self.references.retain(|r| r.path != d.path);
+            for r in &mut self.rows {
+                if r.item.strongs == StrongsRef::Chosen(d.path.clone()) {
+                    r.item.strongs = StrongsRef::Default;
+                }
+            }
             for r in &mut self.rows {
                 if r.item.reference.as_ref() == Some(&d.path) {
                     r.item.reference = None;
@@ -781,10 +830,27 @@ fn row_ui(ui: &mut egui::Ui, i: usize, row: &mut Row, refs: &[Reference], busy: 
                     ui.colored_label(orange, w);
                 }
                 egui::CollapsingHeader::new("What was converted").id_salt(("report", i)).show(ui, |ui| {
-                    for line in &d.report {
-                        ui.label(line);
+                    // long lists are cut short here; the saved report has them whole
+                    let mut cut = false;
+                    for line in d.report.iter().take(REPORT_LINES) {
+                        if line.chars().count() > REPORT_LINE_CHARS {
+                            ui.label(format!("{}…", line.chars().take(REPORT_LINE_CHARS).collect::<String>()));
+                            cut = true;
+                        } else {
+                            ui.label(line);
+                        }
+                    }
+                    if d.report.len() > REPORT_LINES {
+                        ui.label(RichText::new(format!("… and {} more lines", d.report.len() - REPORT_LINES)).weak());
+                        cut = true;
+                    }
+                    if cut {
+                        ui.label(RichText::new("Some lists are shortened here. The saved report has everything.").weak());
                     }
                 });
+                if ui.button("Save the report…").on_hover_text("Everything about this conversion as a text file, with every list in full").clicked() {
+                    actions.push(Action::SaveReport(i));
+                }
             }
             Status::Failed(e) => {
                 ui.colored_label(red, e);
@@ -970,13 +1036,42 @@ fn verse_check_ui(ui: &mut egui::Ui, i: usize, item: &mut Item, refs: &[Referenc
     {
         ui.colored_label(orange(ui), format!("The {} is in another language ({}): the check compares words, so choose a Bible in this one ({}).", r.abbrev, r.language, item.language));
     }
-    ui.add_space(4.0);
-    match reference::for_strongs(refs) {
-        Some(r) => ui.label(format!("Strong's numbers, if it has any, are checked against the {}'s: any language will do, since the numbers name the original words.", r.abbrev)),
-        None => ui.label(
-            RichText::new("Strong's numbers, if it has any, can't be checked: that needs the BSB or the KJV from the project library, installed in Barley or chosen here as its .sheafpack (the BSB is best for it).").weak(),
-        ),
+    ui.add_space(8.0);
+    ui.label(RichText::new("Strong's numbers").strong());
+    let tagged: Vec<&Reference> = refs.iter().filter(|r| r.strongs).collect();
+    if tagged.is_empty() {
+        ui.label(
+            RichText::new("If it has any, they can't be checked: that needs the BSB or the KJV from the project library, installed in Barley or chosen here as its .sheafpack (the BSB is best for it).").weak(),
+        );
+        return;
+    }
+    ui.label("If it has any, each verse's numbers are looked for in the same verse of a Bible from the project library that has them. Any language will do: the numbers name the original words. The BSB tags nearly every word, so it suits most Bibles; a Bible made from the KJV is closest to the KJV.");
+    let default = reference::for_strongs(refs).map(|r| r.abbrev.clone()).unwrap_or_default();
+    let current = match &item.strongs {
+        StrongsRef::Default => format!("{default} (the default)"),
+        StrongsRef::Off => "Don't check".to_string(),
+        StrongsRef::Chosen(p) => tagged.iter().find(|r| &r.path == p).map(|r| r.label()).unwrap_or_else(|| format!("{default} (the default)")),
     };
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Compare with");
+        ui.menu_button(current, |ui| {
+            if ui.selectable_label(item.strongs == StrongsRef::Default, format!("{default} (the default)")).clicked() {
+                item.strongs = StrongsRef::Default;
+                ui.close();
+            }
+            for r in &tagged {
+                let chosen = item.strongs == StrongsRef::Chosen(r.path.clone());
+                if ui.selectable_label(chosen, format!("{} ({})", r.label(), r.language)).clicked() {
+                    item.strongs = StrongsRef::Chosen(r.path.clone());
+                    ui.close();
+                }
+            }
+            if ui.selectable_label(item.strongs == StrongsRef::Off, "Don't check").clicked() {
+                item.strongs = StrongsRef::Off;
+                ui.close();
+            }
+        });
+    });
 }
 
 fn licence_ui(ui: &mut egui::Ui, i: usize, l: &mut LicenceEdit, stated_text: Option<&str>, book: bool) {
