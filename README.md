@@ -17,6 +17,10 @@ One program for Linux and Windows: nothing to install. Unpack it and run `sheaf-
 
 Add files with the buttons, by dropping them on the window, by typing a path, or by giving them on the command line (`sheaf-convert book.epub`). A folder of EPUBs adds each one.
 
+## Names
+
+Under **Licence, names and …** you can change the title and the short name (shown on tabs) of anything you convert. For EPUBs, USFM Bibles and ThML commentaries, you can also change the language, the source and the resource id. A SWORD module keeps its own language and id (`org.crosswire.<name>`).
+
 ## Books
 
 Under **Licence, names and contents** you can correct a book's authors and translators (one per line) and give the year of the edition. **Contents** lists its sections: untick what you don't want, such as a publisher's notes, an advertisement or an index. Unticking a section unticks its subsections too. Right-click a section to leave out everything before it or everything after it. What's left keeps a sound outline, so a chapter whose part was left out moves up a level.
@@ -26,6 +30,12 @@ Under **Licence, names and contents** you can correct a book's authors and trans
 Every Bible is stored in the KJV's verse numbering, so it can be read beside other Bibles verse by verse. A Bible numbered differently would show beside the wrong verses. After converting a Bible, the converter compares each verse with a Bible in the same language that you already have in Barley's library (the KJV or the BSB first) and reports verses whose words fit a neighbouring verse better than their own. A few can be real differences between translations (some print Phil 1:16–17 in the other order); many mean the Bible is numbered differently.
 
 Choose the Bible to compare with under **Licence, names and verse check**: one found in Barley's library, any `.sheaf` Bible that uses the KJV's numbering (**Choose a Bible file…**), a Bible's `.sheafpack` downloaded from the [project library](https://barley-bible.github.io/library/) (the KJV is the best one for this), or **Don't check**. A pack is checked against the Barley project's root key, built into the converter, before anything else is read; packs signed by anyone else, and unsigned ones, are refused. Its Bible is then kept for later (in `~/.local/share/sheaf-convert/references`, on Windows `%LOCALAPPDATA%\sheaf-convert\references`). Without a Bible in the same language there's nothing to compare with, and the converter says so.
+
+## Bibles: Strong's numbers
+
+A Bible with Strong's numbers is also checked against a Bible from the project library with them: the BSB if there is one (it tags nearly every word), else the MSB or the KJV, installed in Barley or chosen here as its `.sheafpack`. The reference must have been installed from a signed pack. Any language will do, since the numbers name the original words. For each verse, the converter looks for its numbers in the same verse of the reference, and reports what share it found and which verses agree poorly (fewer than half found). It warns when more than 1% of verses agree poorly, when there are Hebrew numbers in the New Testament or Greek ones in the Old, and, with a reference in the same language, when fewer than 20% of numbered words carry the reference's number for the same word, which happens when numbers sit on neighbouring words.
+
+Measured against the BSB, sound Bibles have 0.2–0.8% of verses agreeing poorly and about 90% of their numbers found. CrossWire's ASV and Darby and eBible's WEB have about 4%, mostly in the Psalms, where numbers sit on the wrong verse and on small words. The project library leaves those numbers out. Sheaf's [conformance notes](https://github.com/sheafpack/Sheaf/blob/main/conformance/README.md) have the measurements.
 
 ## Licences
 

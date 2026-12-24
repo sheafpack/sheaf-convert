@@ -7,7 +7,7 @@ mod common;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use common::{epub, jude, temp, usfm};
+use common::{epub, jude, jude_tagged, temp, usfm};
 
 use sheaf_convert::convert;
 use sheaf_convert::licence::Choice;
@@ -235,4 +235,82 @@ fn real_asv_against_the_kjv() {
     let done = convert::run(&convert::job(&item, &temp("asv-kjv"), false).unwrap()).unwrap();
     let w = done.warning.unwrap();
     assert!(w.starts_with("2 verses fit a neighbouring verse of the KJV better than their own: Phil 1:16, Phil 1:17."), "{w}");
+}
+
+/// Strong's numbers are checked against a tagged Bible after converting:
+/// numbers on the wrong verse, and Hebrew ones in the New Testament, are a
+/// warning; sound ones are only reported.
+#[test]
+fn strongs_numbers_are_checked() {
+    let d = temp("strongs");
+    let out = temp("strongs-out");
+    let g = |v: usize, i: usize| format!("G{}", 100 * v + i);
+    let convert = |name: &str, number: &dyn Fn(usize, usize) -> String, reference: Option<&Path>| {
+        let mut item = source::find(&[jude_tagged(&d, name, number)]).items.remove(0);
+        item.licence.choice = Choice::PublicDomain;
+        let mut job = convert::job(&item, &out, false).unwrap();
+        job.strongs_reference = reference.map(Path::to_path_buf);
+        convert::run(&job).unwrap()
+    };
+    let reference = convert("eng-tagged", &g, None).path;
+    // a Bible converted here can't be the reference unless installed from a signed pack
+    assert!(!sheaf_convert::reference::open(&reference).unwrap().strongs);
+
+    let good = convert("eng-good", &g, Some(&reference));
+    assert!(good.warning.is_none(), "{:?}", good.warning);
+    let line = done_line(&good, "Strong's numbers checked");
+    assert!(line.contains("25 verses compared, 100.0% of their numbers found in the same verse there, 0 verses agreeing poorly"), "{line}");
+    assert!(line.contains("100% of numbered words have the"), "{line}");
+
+    // each verse with the numbers of the one before
+    let shifted = convert("eng-shifted", &|v, i| g(v.max(2) - 1, i), Some(&reference));
+    let w = shifted.warning.unwrap();
+    assert!(w.starts_with("Strong's numbers: 24 verses (96.0%) have numbers that are mostly not in the same verse of the "), "{w}");
+    assert!(w.contains("such as Jude 1:2, Jude 1:3, Jude 1:4, Jude 1:5 and 20 more"), "{w}");
+    assert!(shifted.report.iter().any(|l| l.contains("fewer than half of their numbers") && l.contains("Jude 1:25")), "{:?}", shifted.report);
+
+    // Hebrew numbers in a New Testament verse
+    let hebrew = convert("eng-hebrew", &|v, i| if v == 7 { format!("H{}", 100 * v + i) } else { g(v, i) }, Some(&reference));
+    let w = hebrew.warning.unwrap();
+    assert!(w.contains("4 Hebrew numbers in the New Testament or Greek ones in the Old, such as in Jude 1:7"), "{w}");
+    // one poor verse in 25 is over 1% too
+    assert!(w.contains("1 verse (4.0%) has numbers"), "{w}");
+
+    // a Bible without numbers gets no line
+    let mut plain = source::find(&[jude(&d, "eng-plain", false)]).items.remove(0);
+    plain.licence.choice = Choice::PublicDomain;
+    let mut job = convert::job(&plain, &out, false).unwrap();
+    job.strongs_reference = Some(reference.clone());
+    let done = convert::run(&job).unwrap();
+    assert!(done.warning.is_none() && !done.report.iter().any(|l| l.starts_with("Strong's numbers checked")), "{:?}", done.report);
+}
+
+fn done_line<'a>(done: &'a convert::Done, start: &str) -> &'a str {
+    done.report.iter().find(|l| l.starts_with(start)).unwrap_or_else(|| panic!("no {start:?} line in {:?}", done.report))
+}
+
+/// CrossWire's ASV against the project's BSB (`SHEAF_TEST_BSB`): its
+/// numbers in the Psalms are often on the wrong verse (see Sheaf's
+/// conformance notes), so the check warns. Its title and short name can be
+/// changed; the id stays CrossWire's.
+#[cfg(feature = "sword")]
+#[test]
+fn real_asv_strongs_against_the_bsb() {
+    let (Some(asv), Some(bsb)) = (data("sword-en/ASV/ASV.zip"), std::env::var_os("SHEAF_TEST_BSB").map(PathBuf::from)) else {
+        eprintln!("skipped: needs SHEAF_TEST_DATA and SHEAF_TEST_BSB");
+        return;
+    };
+    let mut found = source::find(&[asv]);
+    let mut item = found.items.remove(0);
+    item.title = "American Standard Version, 1901".into();
+    item.abbrev = "ASV1901".into();
+    let mut job = convert::job(&item, &temp("asv-bsb"), false).unwrap();
+    job.strongs_reference = Some(bsb);
+    let done = convert::run(&job).unwrap();
+    let w = done.warning.clone().unwrap();
+    assert!(w.starts_with("Strong's numbers: 1218 verses (3.9%) have numbers that are mostly not in the same verse of the BSB"), "{w}");
+    assert!(done_line(&done, "Strong's numbers checked").contains("88.9% of their numbers found"), "{:?}", done.report);
+    assert_eq!(meta(&done.path, "resource.abbreviation").as_deref(), Some("ASV1901"));
+    assert_eq!(meta(&done.path, "resource.title").as_deref(), Some("American Standard Version, 1901"));
+    assert_eq!(meta(&done.path, "resource.id").as_deref(), Some("org.crosswire.asv"));
 }

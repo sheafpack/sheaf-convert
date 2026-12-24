@@ -200,7 +200,7 @@ version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76a5cf9d05ffa9c878c447b33b069605e890ebcd36d2761f86367873c2ecaa7f"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -211,7 +211,7 @@ checksum = "2c2d00c1b2d84cef823d89d4da02ad8ff1e76c969e029da990b40f16dc834221"
 dependencies = [
  "anstyle",
  "once_cell_polyfill",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -236,7 +236,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
  "wl-clipboard-rs",
  "x11rb",
 ]
@@ -1142,7 +1142,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2994,7 +2994,7 @@ dependencies = [
 
 [[package]]
 name = "sheaf-convert"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "android-activity",
  "eframe",
@@ -3013,7 +3013,7 @@ dependencies = [
 
 [[package]]
 name = "sheaf-convert-android"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "android-activity",
  "eframe",
@@ -3023,7 +3023,7 @@ dependencies = [
 [[package]]
 name = "sheaf-core"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/Sheaf?rev=a8d01b2074ffc744d3b85380e753a96411eca568#a8d01b2074ffc744d3b85380e753a96411eca568"
+source = "git+https://github.com/sheafpack/Sheaf?rev=12b25c0c179276b7452fb6f8903226fe31f55777#12b25c0c179276b7452fb6f8903226fe31f55777"
 dependencies = [
  "rusqlite",
  "sheaf-refs",
@@ -3034,7 +3034,7 @@ dependencies = [
 [[package]]
 name = "sheaf-import-commentary"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/Sheaf?rev=a8d01b2074ffc744d3b85380e753a96411eca568#a8d01b2074ffc744d3b85380e753a96411eca568"
+source = "git+https://github.com/sheafpack/Sheaf?rev=12b25c0c179276b7452fb6f8903226fe31f55777#12b25c0c179276b7452fb6f8903226fe31f55777"
 dependencies = [
  "quick-xml",
  "sheaf-core",
@@ -3045,7 +3045,7 @@ dependencies = [
 [[package]]
 name = "sheaf-import-epub"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/Sheaf?rev=a8d01b2074ffc744d3b85380e753a96411eca568#a8d01b2074ffc744d3b85380e753a96411eca568"
+source = "git+https://github.com/sheafpack/Sheaf?rev=12b25c0c179276b7452fb6f8903226fe31f55777#12b25c0c179276b7452fb6f8903226fe31f55777"
 dependencies = [
  "clap",
  "quick-xml",
@@ -3059,7 +3059,7 @@ dependencies = [
 [[package]]
 name = "sheaf-import-sword"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/sheaf-import-sword?rev=8b072c434d075382de5f9575d1cfa35db4485bbc#8b072c434d075382de5f9575d1cfa35db4485bbc"
+source = "git+https://github.com/sheafpack/sheaf-import-sword?rev=224cd7fd050bc454b55a3d902fce567a63157b1d#224cd7fd050bc454b55a3d902fce567a63157b1d"
 dependencies = [
  "anyhow",
  "clap",
@@ -3073,7 +3073,7 @@ dependencies = [
 [[package]]
 name = "sheaf-import-usfm"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/Sheaf?rev=a8d01b2074ffc744d3b85380e753a96411eca568#a8d01b2074ffc744d3b85380e753a96411eca568"
+source = "git+https://github.com/sheafpack/Sheaf?rev=12b25c0c179276b7452fb6f8903226fe31f55777#12b25c0c179276b7452fb6f8903226fe31f55777"
 dependencies = [
  "sheaf-core",
  "sheaf-refs",
@@ -3083,7 +3083,7 @@ dependencies = [
 [[package]]
 name = "sheaf-pack"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/Sheaf?rev=a8d01b2074ffc744d3b85380e753a96411eca568#a8d01b2074ffc744d3b85380e753a96411eca568"
+source = "git+https://github.com/sheafpack/Sheaf?rev=12b25c0c179276b7452fb6f8903226fe31f55777#12b25c0c179276b7452fb6f8903226fe31f55777"
 dependencies = [
  "base64",
  "ed25519-dalek",
@@ -3101,7 +3101,7 @@ dependencies = [
 [[package]]
 name = "sheaf-refs"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/Sheaf?rev=a8d01b2074ffc744d3b85380e753a96411eca568#a8d01b2074ffc744d3b85380e753a96411eca568"
+source = "git+https://github.com/sheafpack/Sheaf?rev=12b25c0c179276b7452fb6f8903226fe31f55777#12b25c0c179276b7452fb6f8903226fe31f55777"
 dependencies = [
  "thiserror 2.0.22",
 ]
@@ -3311,7 +3311,7 @@ dependencies = [
  "getrandom",
  "once_cell",
  "rustix 1.1.7",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -3999,7 +3999,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4627,7 +4627,7 @@ dependencies = [
  "memchr",
  "nix",
  "typed-path",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "zeroize",
 ]
 

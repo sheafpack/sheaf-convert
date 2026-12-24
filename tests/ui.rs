@@ -235,3 +235,31 @@ fn a_converted_bible_is_offered_for_the_next() {
     assert_eq!(h.state().rows[1].item.reference.as_ref(), Some(&h.state().references[0].path));
     h.get_by_label("Verse numbering: checked against the REF after converting");
 }
+
+/// A SWORD module's title and short name can be changed in the window
+/// (`SHEAF_TEST_DATA` with CrossWire's ASV); its id stays the module's.
+#[cfg(feature = "sword")]
+#[test]
+fn a_sword_module_can_be_renamed() {
+    let Some(asv) = std::env::var_os("SHEAF_TEST_DATA").map(|d| std::path::PathBuf::from(d).join("sword-en/ASV/ASV.zip")).filter(|p| p.is_file()) else {
+        eprintln!("skipped: needs SHEAF_TEST_DATA");
+        return;
+    };
+    let mut app = app();
+    app.add(vec![asv]);
+    let mut h = harness(app);
+    h.run();
+    h.get_by_label("Licence, names and verse check").click();
+    h.run();
+    h.get_by_label("Short name").click();
+    h.run();
+    h.key_press(eframe::egui::Key::Backspace);
+    h.get_by_label("Short name").type_text("1901");
+    h.run();
+    let item = &h.state().rows[0].item;
+    assert_eq!(item.abbrev, "AS1901");
+    assert_eq!(item.id, "org.crosswire.asv");
+    // its language and id aren't offered for changing
+    assert!(h.query_by_label("Resource id").is_none());
+    assert!(h.query_by_label("Language").is_none());
+}

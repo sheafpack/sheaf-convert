@@ -80,3 +80,21 @@ pub fn jude(dir: &Path, name: &str, swap: bool) -> PathBuf {
     std::fs::write(d.join("66-JUD.usfm"), s).unwrap();
     d
 }
+
+/// A USFM Jude in folder `name` whose words carry Strong's numbers:
+/// `number(verse, word)` for words 1 to 4 of each verse.
+pub fn jude_tagged(dir: &Path, name: &str, number: &dyn Fn(usize, usize) -> String) -> PathBuf {
+    let d = dir.join(name);
+    std::fs::create_dir_all(&d).unwrap();
+    let words = ["apple", "barley", "cedar", "olive", "myrtle", "almond", "fennel", "lentil", "hyssop", "willow"];
+    let mut s = String::from("\\id JUD\n\\c 1\n\\p\n");
+    for v in 1..=25 {
+        s.push_str(&format!("\\v {v} Concerning"));
+        for i in 1..=4 {
+            s.push_str(&format!(" \\w {}|strong=\"{}\"\\w*", words[(v + i) % 10], number(v, i)));
+        }
+        s.push_str(" harvest.\n");
+    }
+    std::fs::write(d.join("66-JUD.usfm"), s).unwrap();
+    d
+}

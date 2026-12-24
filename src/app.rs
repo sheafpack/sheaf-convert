@@ -348,7 +348,13 @@ impl ConvertApp {
                 row.status = Status::Failed("choose a folder to save in (below)".into());
                 continue;
             }
-            match convert::job(&row.item, &out_dir, self.replace) {
+            let job = convert::job(&row.item, &out_dir, self.replace).map(|mut job| {
+                if row.item.kind == Kind::Bible {
+                    job.strongs_reference = reference::for_strongs(&self.references).map(|r| r.path.clone());
+                }
+                job
+            });
+            match job {
                 Ok(job) if !names.insert(job.out.clone()) => row.status = Status::Failed(format!("another item is also saved as {}: change one file name", source::display_name(&job.out))),
                 Ok(job) => {
                     row.status = Status::Waiting;
@@ -840,9 +846,11 @@ fn details_ui(ui: &mut egui::Ui, i: usize, item: &mut Item, refs: &[Reference], 
                 ui.end_row();
             }
         };
+        // a SWORD module's title and short name can be changed too; its
+        // language and id are the module's
+        field(ui, "Title", &mut item.title, "", 420.0, 1);
+        field(ui, "Short name", &mut item.abbrev, "for tabs, e.g. WEB", 140.0, 1);
         if item.names_editable {
-            field(ui, "Title", &mut item.title, "", 420.0, 1);
-            field(ui, "Short name", &mut item.abbrev, "for tabs, e.g. WEB", 140.0, 1);
             field(ui, "Language", &mut item.language, "a code such as en, de or he", 140.0, 1);
             if let Some(b) = &mut item.book {
                 field(ui, "Authors", &mut b.authors, "one per line", 420.0, 2);
@@ -852,15 +860,6 @@ fn details_ui(ui: &mut egui::Ui, i: usize, item: &mut Item, refs: &[Reference], 
             if matches!(item.input, Input::Usfm { .. } | Input::Thml { .. }) {
                 field(ui, "Where it came from", &mut item.source, "a web address, or the publisher", 420.0, 1);
             }
-        } else if narrow {
-            ui.horizontal(|ui| {
-                ui.label("Short name");
-                ui.label(&item.abbrev);
-            });
-        } else {
-            ui.label("Short name");
-            ui.label(&item.abbrev);
-            ui.end_row();
         }
         field(ui, "File name", &mut item.file_name, "", 300.0, 1);
         if item.names_editable {
@@ -971,6 +970,13 @@ fn verse_check_ui(ui: &mut egui::Ui, i: usize, item: &mut Item, refs: &[Referenc
     {
         ui.colored_label(orange(ui), format!("The {} is in another language ({}): the check compares words, so choose a Bible in this one ({}).", r.abbrev, r.language, item.language));
     }
+    ui.add_space(4.0);
+    match reference::for_strongs(refs) {
+        Some(r) => ui.label(format!("Strong's numbers, if it has any, are checked against the {}'s: any language will do, since the numbers name the original words.", r.abbrev)),
+        None => ui.label(
+            RichText::new("Strong's numbers, if it has any, can't be checked: that needs the BSB or the KJV from the project library, installed in Barley or chosen here as its .sheafpack (the BSB is best for it).").weak(),
+        ),
+    };
 }
 
 fn licence_ui(ui: &mut egui::Ui, i: usize, l: &mut LicenceEdit, stated_text: Option<&str>, book: bool) {

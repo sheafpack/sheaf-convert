@@ -92,6 +92,7 @@ fn real_project_pack_is_installed() {
     let r = reference::from_pack(&pack, &refs).unwrap();
     assert_eq!((r.id.as_str(), r.language.as_str()), ("org.ebible.eng-kjv2006", "en"));
     assert_eq!(r.path, refs.join("org.ebible.eng-kjv2006.sheaf"));
+    assert!(r.strongs, "a signed Bible with Strong's numbers can be their reference");
     assert_eq!(names(&refs), ["org.ebible.eng-kjv2006.sheaf", "org.ebible.eng-kjv2006.sheaf.manifest.json"]);
     let again = reference::from_pack(&pack, &refs).unwrap();
     assert_eq!(again, r);

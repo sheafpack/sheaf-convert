@@ -121,6 +121,32 @@ fn shots() {
     h.run_steps(30);
     save(&mut h, "7-verse-warning");
 
+    // Strong's numbers one verse off, against a tagged Bible
+    let g = |v: usize, i: usize| format!("G{}", 100 * v + i);
+    let mut t = sheaf_convert::source::find(&[common::jude_tagged(&d, "eng-tagged", &g)]).items.remove(0);
+    t.licence.choice = sheaf_convert::licence::Choice::PublicDomain;
+    let tagged = sheaf_convert::convert::run(&sheaf_convert::convert::job(&t, &out, false).unwrap()).unwrap().path;
+    let mut app = ConvertApp::new();
+    app.references = vec![sheaf_convert::reference::Reference { strongs: true, abbrev: "BSB".into(), ..sheaf_convert::reference::open(&tagged).unwrap() }];
+    app.add(vec![common::jude_tagged(&d, "eng-strongs-off", &|v, i| g(v.max(2) - 1, i))]);
+    app.out_dir = out.display().to_string();
+    let mut h = harness_sized(app, egui::Theme::Light, 1700.0);
+    h.run();
+    h.get_by_label("Public domain: free of copyright, anyone may use and share it").click();
+    h.run();
+    save(&mut h, "11-strongs-check");
+    h.get_by_label("Convert 1 item").click();
+    h.step();
+    let start = std::time::Instant::now();
+    while h.state().busy() && start.elapsed().as_secs() < 60 {
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    h.run_steps(30);
+    h.get_by_label("What was converted").click();
+    h.run_steps(30);
+    save(&mut h, "12-strongs-warning");
+
     // the phone layout (Android), at a phone's size and scale
     let phone = |app: ConvertApp| {
         Harness::builder()

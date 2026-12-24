@@ -23,6 +23,9 @@ pub struct Job {
     pub book: Option<BookEdit>,
     /// A Bible to check the verse numbering against.
     pub reference: Option<PathBuf>,
+    /// A Bible to check Strong's numbers against (any language), if the
+    /// new one has them ([`crate::reference::for_strongs`]).
+    pub strongs_reference: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone)]
@@ -72,6 +75,7 @@ pub fn job(item: &Item, out_dir: &Path, replace: bool) -> Result<Job, String> {
     Ok(Job {
         book: item.book.clone(),
         reference: item.reference.clone(),
+        strongs_reference: None,
         input: item.input.clone(),
         licence,
         title,
@@ -117,6 +121,20 @@ pub fn run(job: &Job) -> Result<Done, String> {
             }
             Err(e) => warning = Some(format!("The verse numbering couldn't be checked: {e}")),
         }
+    }
+    if let Some(r) = &job.strongs_reference {
+        let w = match crate::reference::check_strongs(r, &job.out, &job.language) {
+            Ok(Some(c)) => {
+                report.extend(c.lines);
+                c.warning
+            }
+            Ok(None) => None,
+            Err(e) => Some(format!("Strong's numbers couldn't be checked: {e}")),
+        };
+        warning = match (warning, w) {
+            (Some(a), Some(b)) => Some(format!("{a}\n\n{b}")),
+            (a, b) => a.or(b),
+        };
     }
     Ok(Done { path: job.out.clone(), bytes, report, warning })
 }
@@ -215,7 +233,7 @@ fn write(job: &Job, out: &Path) -> Result<Vec<String>, String> {
             Ok(r)
         }
         #[cfg(feature = "sword")]
-        Input::Sword { module, split_verses } => sword(module, *split_verses, l, out),
+        Input::Sword { module, split_verses } => sword(module, *split_verses, l, job, out),
         Input::Usfm { files } => {
             let meta = sheaf_import_usfm::Meta {
                 id: job.id.clone(),
@@ -288,9 +306,16 @@ fn write(job: &Job, out: &Path) -> Result<Vec<String>, String> {
 }
 
 #[cfg(feature = "sword")]
-fn sword(m: &sheaf_import_sword::Module, split_verses: bool, l: &Licence, out: &Path) -> Result<Vec<String>, String> {
+fn sword(m: &sheaf_import_sword::Module, split_verses: bool, l: &Licence, job: &Job, out: &Path) -> Result<Vec<String>, String> {
     use sheaf_import_sword::{Options, commentary, dictionary};
-    let opt = Options { license: Some(l.spdx.clone()), license_notes: l.notes.clone(), permitted_uses: Some(l.permitted_uses.clone()), split_verses };
+    let opt = Options {
+        license: Some(l.spdx.clone()),
+        license_notes: l.notes.clone(),
+        permitted_uses: Some(l.permitted_uses.clone()),
+        split_verses,
+        title: Some(job.title.clone()),
+        abbreviation: Some(job.abbrev.clone()),
+    };
     let drv = m.conf.get("ModDrv").unwrap_or("");
     let mut r = vec![];
     if drv.contains("LD") {

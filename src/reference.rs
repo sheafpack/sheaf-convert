@@ -11,6 +11,16 @@ use sheaf_core::Resource;
 /// Bibles the project library publishes that are good references, best first.
 const PREFERRED: &[&str] = &["org.ebible.eng-kjv2006", "com.bereanbible.bsb"];
 
+/// The best references for Strong's numbers, best first: the BSB tags
+/// nearly every word, the KJV about half of them (Sheaf's
+/// `conformance/README.md` has the measurements).
+const STRONGS_PREFERRED: &[&str] = &["com.bereanbible.bsb", "com.majoritybible.msb", "org.ebible.eng-kjv2006"];
+
+/// Strong's numbers are flagged when more than this share of verses agree
+/// poorly with the reference (sound Bibles: 0.2 to 0.8% against the BSB;
+/// ones with numbers on the wrong verses in the Psalms: 4%).
+const STRONGS_POOR: f64 = 0.01;
+
 /// The Barley project's root key (its key ceremony, 2026-12-21; fingerprint
 /// `f74e 1994 5b45 42ea ed8f c6d8 7f12 27c7`), the same line Barley ships
 /// with. A `.sheafpack` chosen as the reference must be signed by a key it
@@ -85,6 +95,9 @@ pub struct Reference {
     pub abbrev: String,
     pub title: String,
     pub language: String,
+    /// It can be the reference for Strong's numbers: it has them, and it
+    /// was installed from a signed pack (by Barley, or here).
+    pub strongs: bool,
 }
 
 impl Reference {
@@ -104,7 +117,17 @@ pub fn open(path: &Path) -> Result<Reference, String> {
         return Err(format!("{} doesn't use the KJV's verse numbering, so it can't be the reference", path.display()));
     }
     let id = meta("resource.id");
-    Ok(Reference { path: path.to_path_buf(), abbrev: Some(meta("resource.abbreviation")).filter(|a| !a.is_empty()).unwrap_or_else(|| id.clone()), title: meta("resource.title"), language: meta("resource.language"), id })
+    let mut record = path.as_os_str().to_owned();
+    record.push(".manifest.json");
+    let strongs = r.layer("strongs").ok().flatten().is_some() && PathBuf::from(record).is_file();
+    Ok(Reference { path: path.to_path_buf(), abbrev: Some(meta("resource.abbreviation")).filter(|a| !a.is_empty()).unwrap_or_else(|| initials(&meta("resource.title")).unwrap_or_else(|| id.clone())), title: meta("resource.title"), language: meta("resource.language"), id, strongs })
+}
+
+/// "Berean Standard Bible" → "BSB", for a Bible with no short name (the
+/// project library's BSB and MSB have none).
+fn initials(title: &str) -> Option<String> {
+    let words: Vec<&str> = title.split_whitespace().filter(|w| w.chars().next().is_some_and(char::is_alphabetic)).collect();
+    (words.len() >= 2).then(|| words.iter().filter_map(|w| w.chars().next()).flat_map(char::to_uppercase).collect())
 }
 
 /// Where Barley keeps its library on this computer (as Barley decides it).
@@ -175,6 +198,12 @@ pub fn in_dirs(dirs: &[PathBuf]) -> Vec<Reference> {
     out
 }
 
+/// The reference for Strong's numbers, if there is one: any language will
+/// do, since the numbers name the original words.
+pub fn for_strongs(refs: &[Reference]) -> Option<&Reference> {
+    refs.iter().filter(|r| r.strongs).min_by_key(|r| STRONGS_PREFERRED.iter().position(|p| *p == r.id).unwrap_or(STRONGS_PREFERRED.len()))
+}
+
 /// `en`, `en-US` and `eng` are the same language here.
 fn primary(lang: &str) -> String {
     let p = lang.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
@@ -239,12 +268,74 @@ pub fn check(reference: &Path, bible: &Path) -> Result<Checked, String> {
     Ok(Checked { lines, warning })
 }
 
+/// Compare a converted Bible's Strong's numbers with the reference's, verse
+/// by verse. `None` when the Bible has none.
+pub fn check_strongs(reference: &Path, bible: &Path, language: &str) -> Result<Option<Checked>, String> {
+    let rf = open(reference)?;
+    let (k, b) = (Resource::open(reference).map_err(|e| e.to_string())?, Resource::open(bible).map_err(|e| e.to_string())?);
+    if b.layer("strongs").map_err(|e| e.to_string())?.is_none() {
+        return Ok(None);
+    }
+    let c = sheaf_core::bible::strongs_check(&k, &b).map_err(|e| e.to_string())?;
+    let name = &rf.abbrev;
+    if c.compared == 0 {
+        return Ok(Some(Checked { lines: vec![format!("Strong's numbers: no verse could be compared with the {name}")], warning: None }));
+    }
+    let pct = |a: usize, n: usize| 100.0 * a as f64 / n.max(1) as f64;
+    let same_language = best_for(std::slice::from_ref(&rf), language).is_some();
+    let mut lines = vec![format!(
+        "Strong's numbers checked against the {name}: {} verses compared, {:.1}% of their numbers found in the same verse there, {} verse{} agreeing poorly ({:.1}%){}",
+        c.compared,
+        pct(c.found, c.numbers),
+        c.poor.len(),
+        if c.poor.len() == 1 { "" } else { "s" },
+        pct(c.poor.len(), c.compared),
+        if same_language && c.words > 0 { format!("; {:.0}% of numbered words have the {name}'s number for the same word", pct(c.words_found, c.words)) } else { String::new() }
+    )];
+    let list = |v: &[String], max: usize| {
+        let shown: Vec<String> = v.iter().take(max).map(|r| pretty(r)).collect();
+        let more = if v.len() > max { format!(" and {} more", v.len() - max) } else { String::new() };
+        format!("{}{more}", shown.join(", "))
+    };
+    if !c.poor.is_empty() {
+        lines.push(format!("  fewer than half of their numbers in the {name}'s verse: {}", list(&c.poor, 40)));
+    }
+    if c.other_lexicon > 0 {
+        lines.push(format!("  numbers from the other lexicon (Hebrew in the New Testament, or Greek in the Old): {} in {}", c.other_lexicon, list(&c.other_lexicon_verses, 20)));
+    }
+    let mut problems = vec![];
+    if c.poor.len() as f64 > STRONGS_POOR * c.compared as f64 {
+        problems.push(format!(
+            "{} verse{} ({:.1}%) {} numbers that are mostly not in the same verse of the {name}, such as {}. A few are normal (translations differ); this many usually means numbers on the wrong verse or the wrong words",
+            c.poor.len(),
+            if c.poor.len() == 1 { "" } else { "s" },
+            pct(c.poor.len(), c.compared),
+            if c.poor.len() == 1 { "has" } else { "have" },
+            list(&c.poor, 4)
+        ));
+    }
+    if c.other_lexicon > 0 {
+        problems.push(format!("{} Hebrew numbers in the New Testament or Greek ones in the Old, such as in {}", c.other_lexicon, list(&c.other_lexicon_verses, 4)));
+    }
+    if same_language && c.words >= 1000 && c.words_found * 5 < c.words {
+        problems.push(format!("only {:.0}% of numbered words have the {name}'s number for the same word (sound Bibles: 40 to 60%), so numbers may sit on neighbouring words", pct(c.words_found, c.words)));
+    }
+    let warning = (!problems.is_empty()).then(|| {
+        format!(
+            "Strong's numbers: {}. {:.0}% of its numbers were found in the same verse of the {name}. Word study and searching by Strong's number would show wrong results there: see \"What was converted\".",
+            problems.join("; "),
+            pct(c.found, c.numbers)
+        )
+    });
+    Ok(Some(Checked { lines, warning }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn r(id: &str, lang: &str) -> Reference {
-        Reference { path: PathBuf::new(), id: id.into(), abbrev: id.into(), title: id.into(), language: lang.into() }
+        Reference { path: PathBuf::new(), id: id.into(), abbrev: id.into(), title: id.into(), language: lang.into(), strongs: false }
     }
 
     #[test]
@@ -255,5 +346,8 @@ mod tests {
         assert!(best_for(&refs, "fr").is_none());
         assert_eq!(pretty("Phil.1.16"), "Phil 1:16");
         assert_eq!(pretty("1John.5.7"), "1John 5:7");
+        assert_eq!(initials("Berean Standard Bible").as_deref(), Some("BSB"));
+        assert_eq!(initials("Majority Standard Bible").as_deref(), Some("MSB"));
+        assert_eq!(initials("Bible"), None);
     }
 }

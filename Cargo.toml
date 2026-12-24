@@ -1,7 +1,7 @@
 [package]
 name = "sheaf-convert"
 description = "Sheaf Converter: turn your own DRM-free books, Bibles, commentaries and dictionaries into Sheaf files"
-version = "0.3.1"
+version = "0.3.2"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
@@ -23,14 +23,14 @@ sword = ["dep:sheaf-import-sword"]
 [dependencies]
 # pinned to the same Sheaf commit as sheaf-import-sword, so there is one copy
 # of sheaf-core; move both together and rerun the checks in README.md
-sheaf-core = { git = "https://github.com/sheafpack/Sheaf", rev = "a8d01b2074ffc744d3b85380e753a96411eca568" }
-sheaf-import-epub = { git = "https://github.com/sheafpack/Sheaf", rev = "a8d01b2074ffc744d3b85380e753a96411eca568" }
-sheaf-import-usfm = { git = "https://github.com/sheafpack/Sheaf", rev = "a8d01b2074ffc744d3b85380e753a96411eca568" }
-sheaf-import-commentary = { git = "https://github.com/sheafpack/Sheaf", rev = "a8d01b2074ffc744d3b85380e753a96411eca568" }
+sheaf-core = { git = "https://github.com/sheafpack/Sheaf", rev = "12b25c0c179276b7452fb6f8903226fe31f55777" }
+sheaf-import-epub = { git = "https://github.com/sheafpack/Sheaf", rev = "12b25c0c179276b7452fb6f8903226fe31f55777" }
+sheaf-import-usfm = { git = "https://github.com/sheafpack/Sheaf", rev = "12b25c0c179276b7452fb6f8903226fe31f55777" }
+sheaf-import-commentary = { git = "https://github.com/sheafpack/Sheaf", rev = "12b25c0c179276b7452fb6f8903226fe31f55777" }
 # Verifying the project library's packs (for the verse check); without
 # `encode`, so no C zstd.
-sheaf-pack = { git = "https://github.com/sheafpack/Sheaf", rev = "a8d01b2074ffc744d3b85380e753a96411eca568", default-features = false }
-sheaf-import-sword = { git = "https://github.com/sheafpack/sheaf-import-sword", rev = "8b072c434d075382de5f9575d1cfa35db4485bbc", optional = true }
+sheaf-pack = { git = "https://github.com/sheafpack/Sheaf", rev = "12b25c0c179276b7452fb6f8903226fe31f55777", default-features = false }
+sheaf-import-sword = { git = "https://github.com/sheafpack/sheaf-import-sword", rev = "224cd7fd050bc454b55a3d902fce567a63157b1d", optional = true }
 # the UI: pure Rust; wgpu draws with Vulkan, DX12 or GL, whichever the
 # computer has. No default fonts: the bundled Noto fonts (OFL) are used.
 eframe = { version = "0.38", default-features = false }
@@ -54,7 +54,7 @@ egui_kittest = { version = "0.38", features = ["wgpu"] }
 # saving screenshots (tests/shots.rs)
 image = { version = "0.25", default-features = false, features = ["png"] }
 # making packs to be refused (tests/packs.rs); `encode` is for tests only
-sheaf-pack = { git = "https://github.com/sheafpack/Sheaf", rev = "a8d01b2074ffc744d3b85380e753a96411eca568" }
+sheaf-pack = { git = "https://github.com/sheafpack/Sheaf", rev = "12b25c0c179276b7452fb6f8903226fe31f55777" }
 
 [profile.release]
 strip = true
