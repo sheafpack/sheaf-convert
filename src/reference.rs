@@ -11,6 +11,73 @@ use sheaf_core::Resource;
 /// Bibles the project library publishes that are good references, best first.
 const PREFERRED: &[&str] = &["org.ebible.eng-kjv2006", "com.bereanbible.bsb"];
 
+/// The Barley project's root key (its key ceremony, 2026-12-21; fingerprint
+/// `f74e 1994 5b45 42ea ed8f c6d8 7f12 27c7`), the same line Barley ships
+/// with. A `.sheafpack` chosen as the reference must be signed by a key it
+/// certifies: packs from the project library are.
+pub const PROJECT_ROOT: &str = "sheaf-root ed25519 /XUhovTcDNJShmo3Yw2PgCjFuO3FzHYYaO9P/p61ZRw= Barley Project Root";
+
+/// Is this file a signed pack (by its first bytes, whatever its name)?
+pub fn is_pack(path: &Path) -> bool {
+    use std::io::Read;
+    let mut magic = [0u8; 8];
+    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut magic)).is_ok() && &magic == sheaf_pack::MAGIC
+}
+
+/// Where the desktop app keeps the Bibles installed from packs for the
+/// check (they are offered again next time).
+pub fn own_dir() -> Option<PathBuf> {
+    if let Some(d) = std::env::var_os("SHEAF_CONVERT_REFERENCES") {
+        return Some(PathBuf::from(d));
+    }
+    if let Some(d) = std::env::var_os("LOCALAPPDATA") {
+        return Some(PathBuf::from(d).join("sheaf-convert").join("references"));
+    }
+    if let Some(d) = std::env::var_os("XDG_DATA_HOME") {
+        return Some(PathBuf::from(d).join("sheaf-convert").join("references"));
+    }
+    std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share/sheaf-convert/references"))
+}
+
+/// Verify a pack against the project's root and install it into `dir` as
+/// `<resource id>.sheaf` (replacing an earlier copy of the same Bible), then
+/// open it as a reference. Unsigned packs, and packs signed by anyone the
+/// root doesn't certify, are refused: the check would otherwise trust an
+/// unknown file's numbering.
+pub fn from_pack(pack: &Path, dir: &Path) -> Result<Reference, String> {
+    let name = pack.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let trust = sheaf_pack::TrustStore::parse(PROJECT_ROOT).map_err(|e| format!("the project's root key: {e}"))?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let tmp = dir.join(format!(".installing-{}-{nanos:x}", std::process::id()));
+    std::fs::create_dir(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    let result = (|| {
+        let file = tmp.join("pack.sheaf");
+        sheaf_pack::install(pack, &file, &sheaf_pack::InstallOptions { trust: &trust, allow_unsigned: false, replace: false })
+            .map_err(|e| format!("{name}: {e}. Only packs from the Barley project's library can be the reference"))?;
+        let r = open(&file).map_err(|e| e.replace(&file.display().to_string(), &name))?;
+        if r.id.is_empty() || !r.id.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) || r.id.starts_with('.') {
+            return Err(format!("{name}: its resource id {:?} can't be a file name", r.id));
+        }
+        let out = dir.join(format!("{}.sheaf", r.id));
+        let record = |p: &Path| {
+            let mut s = p.as_os_str().to_owned();
+            s.push(".manifest.json");
+            PathBuf::from(s)
+        };
+        for p in [record(&out), out.clone()] {
+            if p.exists() {
+                std::fs::remove_file(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+            }
+        }
+        std::fs::rename(&file, &out).map_err(|e| format!("{}: {e}", out.display()))?;
+        std::fs::rename(record(&file), record(&out)).map_err(|e| format!("{}: {e}", out.display()))?;
+        open(&out)
+    })();
+    let _ = std::fs::remove_dir_all(&tmp);
+    result
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Reference {
     pub path: PathBuf,
@@ -62,10 +129,11 @@ pub fn barley_library_dirs() -> Vec<PathBuf> {
 
 /// The Bibles Barley installed from signed packs (each has an install
 /// record beside it; the user's own files, `personal-…`, have none) that can
-/// be references. The project's KJV and BSB come first.
+/// be references, and those the converter installed from packs itself
+/// ([`own_dir`]). The project's KJV and BSB come first.
 pub fn installed() -> Vec<Reference> {
     let mut out: Vec<Reference> = vec![];
-    for dir in barley_library_dirs() {
+    for dir in barley_library_dirs().into_iter().chain(own_dir()) {
         let Ok(rd) = std::fs::read_dir(&dir) else { continue };
         let mut files: Vec<PathBuf> = rd.filter_map(|e| e.ok().map(|e| e.path())).collect();
         files.sort();

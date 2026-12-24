@@ -59,6 +59,8 @@ pub struct ConvertApp {
     /// Done items' "Send to Barley" and "Save a copy", for tests on a
     /// computer, where there is no Android to ask.
     pub sent: Vec<PathBuf>,
+    /// Where Bibles from packs chosen for the verse check are installed.
+    pub pack_dir: Option<PathBuf>,
 }
 
 impl Default for ConvertApp {
@@ -127,6 +129,7 @@ impl ConvertApp {
             path_entry: String::new(),
             libraries: source::sword_libraries(),
             references: reference::installed(),
+            pack_dir: reference::own_dir(),
             temps: vec![],
             worker: None,
             phone: false,
@@ -153,6 +156,7 @@ impl ConvertApp {
         let _ = std::fs::create_dir_all(&out);
         app.out_dir = out.display().to_string();
         app.references = reference::in_dirs(&[crate::android::references_dir()]);
+        app.pack_dir = Some(crate::android::references_dir());
         app
     }
 
@@ -185,15 +189,30 @@ impl ConvertApp {
 
     /// Check a Bible's verse numbering against this file (a Bible with the
     /// KJV's numbering).
+    /// A signed pack (from the project library) is verified and installed
+    /// first, into [`Self::pack_dir`].
     pub fn use_reference(&mut self, row: usize, path: &Path) {
-        match reference::open(path) {
+        let opened = if reference::is_pack(path) {
+            let r = match &self.pack_dir {
+                Some(dir) => reference::from_pack(path, dir),
+                None => Err("there's no folder to install packs into".into()),
+            };
+            // Android's picker copied the pack in among the references: only
+            // the installed Bible is kept.
+            if self.pack_dir.as_deref().is_some_and(|d| path.parent() == Some(d)) && r.as_ref().map_or(true, |r| r.path != path) {
+                let _ = std::fs::remove_file(path);
+            }
+            r
+        } else {
+            reference::open(path)
+        };
+        match opened {
             Ok(r) => {
                 if let Some(row) = self.rows.get_mut(row) {
                     row.item.reference = Some(r.path.clone());
                 }
-                if !self.references.iter().any(|o| o.path == r.path) {
-                    self.references.push(r);
-                }
+                self.references.retain(|o| o.path != r.path);
+                self.references.push(r);
             }
             Err(e) => self.notices.push(e),
         }
@@ -245,7 +264,7 @@ impl ConvertApp {
 
     fn ask_reference(&mut self, i: usize) {
         #[cfg(not(target_os = "android"))]
-        if let Some(p) = rfd::FileDialog::new().add_filter("Sheaf Bibles", &["sheaf"]).pick_file() {
+        if let Some(p) = rfd::FileDialog::new().add_filter("Sheaf Bibles and packs", &["sheaf", "sheafpack"]).pick_file() {
             self.use_reference(i, &p);
         }
         #[cfg(target_os = "android")]
@@ -651,10 +670,10 @@ fn welcome(ui: &mut egui::Ui, phone: bool) {
     ui.add_space(10.0);
     ui.label("You'll say what licence each one has: public domain, your own copy for your own reading, or another licence. Nothing is converted without one.");
     if phone {
-        ui.label("Books: you can fix the author and translator, and leave out parts such as a publisher's notes or an index. Bibles: the verse numbering can be checked against a Bible with the KJV's numbering, to find verses that would show beside the wrong verse. Convert CrossWire's KJV module first, and the Bibles after it are checked against it.");
+        ui.label("Books: you can fix the author and translator, and leave out parts such as a publisher's notes or an index. Bibles: the verse numbering can be checked against a Bible with the KJV's numbering, to find verses that would show beside the wrong verse. Download the KJV's pack from the project library (barley-bible.github.io/library) and choose it, or convert CrossWire's KJV module first: the Bibles after it are checked against it.");
         ui.label("When a file is done, send it to Barley, or save a copy. The converter keeps its own copies only while it is open.");
     } else {
-        ui.label("Books: you can fix the author and translator, and leave out parts such as a publisher's notes or an index. Bibles: the verse numbering is checked against a Bible you have in Barley, such as the KJV or BSB, to find verses that would show beside the wrong verse.");
+        ui.label("Books: you can fix the author and translator, and leave out parts such as a publisher's notes or an index. Bibles: the verse numbering is checked against a Bible you have in Barley, such as the KJV, or a Bible's pack downloaded from the project library (barley-bible.github.io/library), to find verses that would show beside the wrong verse.");
         ui.label("In Barley, open the new file with Library › Add my own file…");
     }
 }
@@ -944,9 +963,9 @@ fn verse_check_ui(ui: &mut egui::Ui, i: usize, item: &mut Item, refs: &[Referenc
         }
     });
     if refs.is_empty() && phone {
-        ui.label(RichText::new("No Bible to compare with yet. Choose a .sheaf Bible that uses the KJV's numbering, or convert one here first, such as CrossWire's KJV module: Bibles converted here are offered for the ones after them.").weak());
+        ui.label(RichText::new("No Bible to compare with yet. Choose the KJV's .sheafpack from the project library (barley-bible.github.io/library) or a .sheaf Bible that uses the KJV's numbering, or convert one here first, such as CrossWire's KJV module: Bibles converted here are offered for the ones after them.").weak());
     } else if refs.is_empty() {
-        ui.label(RichText::new("No Bible to compare with was found in Barley's library. Install the KJV or BSB in Barley, or choose a .sheaf Bible that uses the KJV's numbering.").weak());
+        ui.label(RichText::new("No Bible to compare with was found in Barley's library. Install the KJV in Barley, or choose its .sheafpack from the project library (barley-bible.github.io/library) or a .sheaf Bible that uses the KJV's numbering.").weak());
     } else if let Some(r) = item.reference.as_ref().and_then(|p| refs.iter().find(|r| &r.path == p))
         && reference::best_for(std::slice::from_ref(r), &item.language).is_none()
     {

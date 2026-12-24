@@ -25,7 +25,7 @@ Under **Licence, names and contents** you can correct a book's authors and trans
 
 Every Bible is stored in the KJV's verse numbering, so it can be read beside other Bibles verse by verse. A Bible numbered differently would show beside the wrong verses. After converting a Bible, the converter compares each verse with a Bible in the same language that you already have in Barley's library (the KJV or the BSB first) and reports verses whose words fit a neighbouring verse better than their own. A few can be real differences between translations (some print Phil 1:16–17 in the other order); many mean the Bible is numbered differently.
 
-Choose the Bible to compare with under **Licence, names and verse check**: one found in Barley's library, any `.sheaf` Bible that uses the KJV's numbering (**Choose a Bible file…**), or **Don't check**. Without a Bible in the same language there's nothing to compare with, and the converter says so.
+Choose the Bible to compare with under **Licence, names and verse check**: one found in Barley's library, any `.sheaf` Bible that uses the KJV's numbering (**Choose a Bible file…**), a Bible's `.sheafpack` downloaded from the [project library](https://barley-bible.github.io/library/) (the KJV is the best one for this), or **Don't check**. A pack is checked against the Barley project's root key, built into the converter, before anything else is read; packs signed by anyone else, and unsigned ones, are refused. Its Bible is then kept for later (in `~/.local/share/sheaf-convert/references`, on Windows `%LOCALAPPDATA%\sheaf-convert\references`). Without a Bible in the same language there's nothing to compare with, and the converter says so.
 
 ## Licences
 
@@ -51,7 +51,7 @@ The same converter as an Android app (`org.sheafpack.convert`, Android 8 or late
 - **Add files…** and **Add a folder…** open Android's own file picker, which reaches Downloads, SD cards and USB sticks. You can also share EPUBs, zips and XML files to the converter from another app. Whatever you choose is copied into the app's own storage first.
 - When an item is done, **Send to Barley** hands the file to Barley, which then offers it under Library with **Add my own file…**. **Save a copy…** saves it wherever you choose.
 - The converter keeps its copies only while it's open: it clears them when it starts again.
-- For the verse check, choose a `.sheaf` Bible that uses the KJV's numbering with **Choose a Bible file…**. It's kept for later. A Bible with the KJV's numbering that you convert here, such as CrossWire's KJV module, is also offered for the Bibles after it. Android doesn't let one app read another's files, so Barley's own library isn't searched.
+- For the verse check, choose a `.sheaf` Bible that uses the KJV's numbering, or a Bible's `.sheafpack` downloaded from the project library (checked as on the computer), with **Choose a Bible file…**. It's kept for later. A Bible with the KJV's numbering that you convert here, such as CrossWire's KJV module, is also offered for the Bibles after it. Android doesn't let one app read another's files, so Barley's own library isn't searched.
 - Drag and drop and "Add my SWORD library" don't exist on Android: pick a module's `.zip` instead.
 
 The app is a NativeActivity (`android/java/…/MainActivity.java`), like Barley. A small Java view (`TextInput.java`) passes the keyboard's text to the window, so accented letters, Hebrew and Greek can be typed. egui supports screen readers on Android only with GameActivity, so the Android app has no screen reader support yet.
@@ -82,7 +82,7 @@ cargo clippy --all-targets                    # also with --no-default-features
 cargo deny --all-features check licenses     # also with --target aarch64-linux-android
 ```
 
-The tests make small EPUB and USFM sources themselves, and drive the window headless (`tests/ui.rs`), also in the phone layout (`ConvertApp::phone`). With `SHEAF_TEST_DATA` naming a folder that holds CrossWire's `sword-en/ASV/ASV.zip`, `sword-dict/Easton/Easton.zip`, `sword-comm/MHCC/x` (MHCC.zip unpacked) and CCEL's `ccel-henry/mhc1.xml`, they also convert those real modules. With `SHEAF_TEST_KJV` naming a KJV `.sheaf` file as well, the ASV's verse numbering is checked against it (two verses, Phil 1:16–17, as the Sheaf conformance notes list).
+The tests make small EPUB and USFM sources themselves, and drive the window headless (`tests/ui.rs`), also in the phone layout (`ConvertApp::phone`). With `SHEAF_TEST_DATA` naming a folder that holds CrossWire's `sword-en/ASV/ASV.zip`, `sword-dict/Easton/Easton.zip`, `sword-comm/MHCC/x` (MHCC.zip unpacked) and CCEL's `ccel-henry/mhc1.xml`, they also convert those real modules. With `SHEAF_TEST_KJV` naming a KJV `.sheaf` file as well, the ASV's verse numbering is checked against it (two verses, Phil 1:16–17, as the Sheaf conformance notes list). With `SHEAF_TEST_KJV_PACK` naming the project library's KJV `.sheafpack`, it's installed as a reference (`tests/packs.rs`; packs signed by anyone else are refused there without it). The tests build `sheaf-pack` with its `encode` feature, to make those packs; the app doesn't.
 
 Screenshots after UI changes (rendered with wgpu; a software Vulkan such as lavapipe will do):
 
