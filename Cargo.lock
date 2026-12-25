@@ -2994,7 +2994,7 @@ dependencies = [
 
 [[package]]
 name = "sheaf-convert"
-version = "0.3.4"
+version = "0.4.0"
 dependencies = [
  "android-activity",
  "eframe",
@@ -3013,7 +3013,7 @@ dependencies = [
 
 [[package]]
 name = "sheaf-convert-android"
-version = "0.3.4"
+version = "0.4.0"
 dependencies = [
  "android-activity",
  "eframe",
@@ -3023,7 +3023,7 @@ dependencies = [
 [[package]]
 name = "sheaf-core"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/Sheaf?rev=1d901a13dc19a77cdd25c67c5a7529d437f94159#1d901a13dc19a77cdd25c67c5a7529d437f94159"
+source = "git+https://github.com/sheafpack/Sheaf?rev=26ef9dd9f35cdd6a80d8258cdd017379c60190cc#26ef9dd9f35cdd6a80d8258cdd017379c60190cc"
 dependencies = [
  "rusqlite",
  "sheaf-refs",
@@ -3034,7 +3034,7 @@ dependencies = [
 [[package]]
 name = "sheaf-import-commentary"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/Sheaf?rev=1d901a13dc19a77cdd25c67c5a7529d437f94159#1d901a13dc19a77cdd25c67c5a7529d437f94159"
+source = "git+https://github.com/sheafpack/Sheaf?rev=26ef9dd9f35cdd6a80d8258cdd017379c60190cc#26ef9dd9f35cdd6a80d8258cdd017379c60190cc"
 dependencies = [
  "quick-xml",
  "sheaf-core",
@@ -3045,7 +3045,7 @@ dependencies = [
 [[package]]
 name = "sheaf-import-epub"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/Sheaf?rev=1d901a13dc19a77cdd25c67c5a7529d437f94159#1d901a13dc19a77cdd25c67c5a7529d437f94159"
+source = "git+https://github.com/sheafpack/Sheaf?rev=26ef9dd9f35cdd6a80d8258cdd017379c60190cc#26ef9dd9f35cdd6a80d8258cdd017379c60190cc"
 dependencies = [
  "clap",
  "quick-xml",
@@ -3059,7 +3059,7 @@ dependencies = [
 [[package]]
 name = "sheaf-import-sword"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/sheaf-import-sword?rev=191fafce56f6a560de0b84e078a01cbfa7bb6384#191fafce56f6a560de0b84e078a01cbfa7bb6384"
+source = "git+https://github.com/sheafpack/sheaf-import-sword?rev=00b0869b05bb19a4dc1d8d0155b2b4bba83859d4#00b0869b05bb19a4dc1d8d0155b2b4bba83859d4"
 dependencies = [
  "anyhow",
  "clap",
@@ -3073,7 +3073,7 @@ dependencies = [
 [[package]]
 name = "sheaf-import-usfm"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/Sheaf?rev=1d901a13dc19a77cdd25c67c5a7529d437f94159#1d901a13dc19a77cdd25c67c5a7529d437f94159"
+source = "git+https://github.com/sheafpack/Sheaf?rev=26ef9dd9f35cdd6a80d8258cdd017379c60190cc#26ef9dd9f35cdd6a80d8258cdd017379c60190cc"
 dependencies = [
  "sheaf-core",
  "sheaf-refs",
@@ -3083,7 +3083,7 @@ dependencies = [
 [[package]]
 name = "sheaf-pack"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/Sheaf?rev=1d901a13dc19a77cdd25c67c5a7529d437f94159#1d901a13dc19a77cdd25c67c5a7529d437f94159"
+source = "git+https://github.com/sheafpack/Sheaf?rev=26ef9dd9f35cdd6a80d8258cdd017379c60190cc#26ef9dd9f35cdd6a80d8258cdd017379c60190cc"
 dependencies = [
  "base64",
  "ed25519-dalek",
@@ -3101,7 +3101,7 @@ dependencies = [
 [[package]]
 name = "sheaf-refs"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/Sheaf?rev=1d901a13dc19a77cdd25c67c5a7529d437f94159#1d901a13dc19a77cdd25c67c5a7529d437f94159"
+source = "git+https://github.com/sheafpack/Sheaf?rev=26ef9dd9f35cdd6a80d8258cdd017379c60190cc#26ef9dd9f35cdd6a80d8258cdd017379c60190cc"
 dependencies = [
  "thiserror 2.0.22",
 ]

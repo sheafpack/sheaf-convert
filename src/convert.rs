@@ -18,6 +18,8 @@ pub struct Job {
     pub language: String,
     pub source: String,
     pub out: PathBuf,
+    /// Save a pack (`out` is a `.sheafpack`) rather than a `.sheaf` file.
+    pub pack: bool,
     /// Write over a file that is already there.
     pub replace: bool,
     pub book: Option<BookEdit>,
@@ -34,6 +36,8 @@ pub struct Job {
 pub struct Done {
     pub path: PathBuf,
     pub bytes: u64,
+    /// A pack's size once unpacked (as a `.sheaf` file, in Barley).
+    pub unpacked: Option<u64>,
     /// What was converted into what: names, licence, source (the saved
     /// report's opening).
     pub summary: Vec<String>,
@@ -60,7 +64,7 @@ pub fn job(item: &Item, out_dir: &Path, replace: bool) -> Result<Job, String> {
     if name.is_empty() || name.contains(['/', '\\', ':']) || name.starts_with('.') {
         return Err(format!("{name:?} isn't a file name"));
     }
-    let name = if name.to_ascii_lowercase().ends_with(".sheaf") { name.to_string() } else { format!("{name}.sheaf") };
+    let name = crate::source::with_extension(name, item.pack);
     if !out_dir.is_dir() {
         return Err(format!("the folder to save in, {}, doesn't exist", out_dir.display()));
     }
@@ -90,6 +94,7 @@ pub fn job(item: &Item, out_dir: &Path, replace: bool) -> Result<Job, String> {
         language: need(&item.language, "language")?,
         source: if item.source.trim().is_empty() { "the owner's own file".into() } else { item.source.trim().to_string() },
         out,
+        pack: item.pack,
         replace,
     })
 }
@@ -100,27 +105,24 @@ pub fn run(job: &Job) -> Result<Done, String> {
         return Err(format!("{} is already there", job.out.display()));
     }
     let tmp = temp_path(&job.out);
+    let packing = pack_path(&job.out);
     remove(&tmp)?;
+    remove(&packing)?;
     let result = write(job, &tmp).and_then(|report| {
         check(&tmp)?;
         Ok(report)
     });
-    let report = match result {
+    let mut report = match result {
         Ok(r) => r,
         Err(e) => {
             let _ = remove(&tmp);
             return Err(e);
         }
     };
-    if job.out.exists() {
-        remove(&job.out)?;
-    }
-    std::fs::rename(&tmp, &job.out).map_err(|e| format!("couldn't name the new file {}: {e}", job.out.display()))?;
-    let bytes = std::fs::metadata(&job.out).map(|m| m.len()).unwrap_or(0);
-    let mut report = report;
+    // the checks read the new file before it is packed
     let mut warning = None;
     if let Some(r) = &job.reference {
-        match crate::reference::check(r, &job.out) {
+        match crate::reference::check(r, &tmp) {
             Ok(c) => {
                 report.extend(c.lines);
                 warning = c.warning;
@@ -129,7 +131,7 @@ pub fn run(job: &Job) -> Result<Done, String> {
         }
     }
     if let Some(r) = &job.strongs_reference {
-        let w = match crate::reference::check_strongs(r, &job.out, &job.language) {
+        let w = match crate::reference::check_strongs(r, &tmp, &job.language) {
             Ok(Some(c)) => {
                 report.extend(c.lines);
                 c.warning
@@ -142,18 +144,39 @@ pub fn run(job: &Job) -> Result<Done, String> {
             (a, b) => a.or(b),
         };
     }
+    let unpacked = if job.pack {
+        let size = std::fs::metadata(&tmp).map(|m| m.len()).unwrap_or(0);
+        let packed = pack(&tmp, &packing);
+        let _ = remove(&tmp);
+        if let Err(e) = packed {
+            let _ = remove(&packing);
+            return Err(e);
+        }
+        Some(size)
+    } else {
+        None
+    };
+    let made = if job.pack { &packing } else { &tmp };
+    if job.out.exists() {
+        remove(&job.out)?;
+    }
+    std::fs::rename(made, &job.out).map_err(|e| format!("couldn't name the new file {}: {e}", job.out.display()))?;
+    let bytes = std::fs::metadata(&job.out).map(|m| m.len()).unwrap_or(0);
     let l = &job.licence;
     let summary = vec![
         format!("Sheaf Converter {}", env!("CARGO_PKG_VERSION")),
         format!("From: {}", job.origin),
-        format!("Saved as: {} ({bytes} bytes)", job.out.display()),
+        match unpacked {
+            Some(u) => format!("Saved as: {} (a pack nobody signed, {bytes} bytes; {u} bytes unpacked)", job.out.display()),
+            None => format!("Saved as: {} ({bytes} bytes)", job.out.display()),
+        },
         format!("Title: {}", job.title),
         format!("Short name: {}", job.abbrev),
         format!("Resource id: {}", job.id),
         format!("Language: {}", job.language),
         format!("Licence: {} (allows: {}){}", l.spdx, l.permitted_uses, l.notes.as_deref().map(|n| format!("; notes: {n}")).unwrap_or_default()),
     ];
-    Ok(Done { path: job.out.clone(), bytes, summary, report, warning })
+    Ok(Done { path: job.out.clone(), bytes, unpacked, summary, report, warning })
 }
 
 impl Done {
@@ -175,8 +198,30 @@ impl Done {
 
 /// Where a file is written before it is checked: beside it, `NAME.converting`.
 pub fn temp_path(out: &Path) -> PathBuf {
+    beside(out, "converting")
+}
+
+/// Where the pack is made from it: `NAME.packing`.
+pub fn pack_path(out: &Path) -> PathBuf {
+    beside(out, "packing")
+}
+
+fn beside(out: &Path, ext: &str) -> PathBuf {
     let name = out.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    out.with_file_name(format!("{}.converting", name.trim_end_matches(".sheaf")))
+    let base = crate::source::with_extension(&name, false);
+    out.with_file_name(format!("{}.{ext}", base.trim_end_matches(".sheaf")))
+}
+
+/// Pack a checked `.sheaf` file, unsigned (Barley adds it as the user's own
+/// file), then prove the pack: it is unpacked as Barley will unpack it,
+/// rebuilt from the reference schema and validated.
+fn pack(sheaf: &Path, out: &Path) -> Result<(), String> {
+    sheaf_pack::pack(sheaf, out, 19, 1, &[]).map_err(|e| format!("couldn't make the pack: {e}"))?;
+    let proof = beside(out, "proof");
+    let _ = remove(&proof);
+    let r = sheaf_pack::unsigned::install_unsigned(out, &proof).map_err(|e| format!("the new pack failed its check: {e}"));
+    let _ = remove(&proof);
+    r
 }
 
 fn remove(p: &Path) -> Result<(), String> {

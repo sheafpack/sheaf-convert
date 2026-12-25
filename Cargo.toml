@@ -1,7 +1,7 @@
 [package]
 name = "sheaf-convert"
 description = "Sheaf Converter: turn your own DRM-free books, Bibles, commentaries and dictionaries into Sheaf files"
-version = "0.3.4"
+version = "0.4.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
@@ -23,14 +23,16 @@ sword = ["dep:sheaf-import-sword"]
 [dependencies]
 # pinned to the same Sheaf commit as sheaf-import-sword, so there is one copy
 # of sheaf-core; move both together and rerun the checks in README.md
-sheaf-core = { git = "https://github.com/sheafpack/Sheaf", rev = "1d901a13dc19a77cdd25c67c5a7529d437f94159" }
-sheaf-import-epub = { git = "https://github.com/sheafpack/Sheaf", rev = "1d901a13dc19a77cdd25c67c5a7529d437f94159" }
-sheaf-import-usfm = { git = "https://github.com/sheafpack/Sheaf", rev = "1d901a13dc19a77cdd25c67c5a7529d437f94159" }
-sheaf-import-commentary = { git = "https://github.com/sheafpack/Sheaf", rev = "1d901a13dc19a77cdd25c67c5a7529d437f94159" }
-# Verifying the project library's packs (for the verse check); without
-# `encode`, so no C zstd.
-sheaf-pack = { git = "https://github.com/sheafpack/Sheaf", rev = "1d901a13dc19a77cdd25c67c5a7529d437f94159", default-features = false }
-sheaf-import-sword = { git = "https://github.com/sheafpack/sheaf-import-sword", rev = "191fafce56f6a560de0b84e078a01cbfa7bb6384", optional = true }
+sheaf-core = { git = "https://github.com/sheafpack/Sheaf", rev = "26ef9dd9f35cdd6a80d8258cdd017379c60190cc" }
+sheaf-import-epub = { git = "https://github.com/sheafpack/Sheaf", rev = "26ef9dd9f35cdd6a80d8258cdd017379c60190cc" }
+sheaf-import-usfm = { git = "https://github.com/sheafpack/Sheaf", rev = "26ef9dd9f35cdd6a80d8258cdd017379c60190cc" }
+sheaf-import-commentary = { git = "https://github.com/sheafpack/Sheaf", rev = "26ef9dd9f35cdd6a80d8258cdd017379c60190cc" }
+# Packing what it converts (smaller files), and verifying the project
+# library's packs for the verse check. Packing uses the C zstd library
+# (`encode`, BSD; D4): pure-Rust encoders compress far less. Cross-compiles
+# with the same C compilers as SQLite (rusqlite, bundled).
+sheaf-pack = { git = "https://github.com/sheafpack/Sheaf", rev = "26ef9dd9f35cdd6a80d8258cdd017379c60190cc" }
+sheaf-import-sword = { git = "https://github.com/sheafpack/sheaf-import-sword", rev = "00b0869b05bb19a4dc1d8d0155b2b4bba83859d4", optional = true }
 # the UI: pure Rust; wgpu draws with Vulkan, DX12 or GL, whichever the
 # computer has. No default fonts: the bundled Noto fonts (OFL) are used.
 eframe = { version = "0.38", default-features = false }
@@ -54,7 +56,7 @@ egui_kittest = { version = "0.38", features = ["wgpu"] }
 # saving screenshots (tests/shots.rs)
 image = { version = "0.25", default-features = false, features = ["png"] }
 # making packs to be refused (tests/packs.rs); `encode` is for tests only
-sheaf-pack = { git = "https://github.com/sheafpack/Sheaf", rev = "1d901a13dc19a77cdd25c67c5a7529d437f94159" }
+sheaf-pack = { git = "https://github.com/sheafpack/Sheaf", rev = "26ef9dd9f35cdd6a80d8258cdd017379c60190cc" }
 
 [profile.release]
 strip = true

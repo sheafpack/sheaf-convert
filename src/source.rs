@@ -69,6 +69,8 @@ pub struct Item {
     pub stated_text: Option<String>,
     pub licence: LicenceEdit,
     pub file_name: String,
+    /// Save it as a pack (`.sheafpack`, smaller) rather than a `.sheaf` file.
+    pub pack: bool,
     /// Why it can't be converted, known before trying (encrypted, an unsupported kind).
     pub refused: Option<String>,
     /// Facts about the source, e.g. an EPUB's contents.
@@ -339,11 +341,19 @@ fn is_thml(p: &Path) -> bool {
     String::from_utf8_lossy(&head[..n]).contains("<ThML")
 }
 
-/// A file name for the new file: letters, digits, `-`, `_` and `.`.
+/// A file name for the new file, as a pack: letters, digits, `-`, `_` and `.`.
 pub fn file_name_for(name: &str) -> String {
     let s: String = name.trim().chars().map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | ' ') { c } else { '_' }).collect();
     let s = s.trim_matches(|c| matches!(c, '.' | ' ' | '_'));
-    format!("{}.sheaf", if s.is_empty() { "resource" } else { s })
+    with_extension(if s.is_empty() { "resource" } else { s }, true)
+}
+
+/// The name with the extension for a pack (`.sheafpack`) or a `.sheaf`
+/// file, in place of either one it had.
+pub fn with_extension(name: &str, pack: bool) -> String {
+    let lower = name.to_ascii_lowercase();
+    let base = [".sheafpack", ".sheaf"].iter().find(|e| lower.ends_with(*e)).map_or(name, |e| &name[..name.len() - e.len()]);
+    format!("{base}.{}", if pack { "sheafpack" } else { "sheaf" })
 }
 
 /// Lower-case letters, digits and dashes, for ids.
@@ -379,6 +389,7 @@ fn epub_item(path: &Path) -> Result<Item, String> {
         stated_text: m.rights.clone().filter(|r| !r.trim().is_empty()),
         licence: LicenceEdit::new(None),
         file_name: file_name_for(&path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or(title.clone())),
+        pack: true,
         title,
         refused: None,
         info,
@@ -402,6 +413,7 @@ fn usfm_item(dir: &Path, files: Vec<PathBuf>) -> Item {
         stated_text: None,
         licence: LicenceEdit::new(None),
         file_name: String::new(),
+        pack: true,
         refused: None,
         info: vec![format!("{} book file{}", files.len(), if files.len() == 1 { "" } else { "s" })],
         book: None,
@@ -446,6 +458,7 @@ fn thml_item(files: Vec<PathBuf>) -> Item {
         stated_text: None,
         licence: LicenceEdit::new(None),
         file_name: file_name_for(base),
+        pack: true,
         title,
         refused: None,
         info: vec![format!("{} volume file{}", files.len(), if files.len() == 1 { "" } else { "s" })],
@@ -523,6 +536,7 @@ fn sword_items(root: &Path, label: &str, f: &mut Found) -> Result<(), String> {
             stated_text: Some(if declared.is_empty() { "no licence stated".into() } else { declared }),
             licence,
             file_name: file_name_for(&c.name),
+            pack: true,
             refused,
             info: vec![info.join(", ")].into_iter().filter(|s| !s.is_empty()).collect(),
             book: None,
@@ -570,8 +584,11 @@ mod tests {
 
     #[test]
     fn names() {
-        assert_eq!(file_name_for("King James / 1611"), "King James _ 1611.sheaf");
-        assert_eq!(file_name_for("../.."), "resource.sheaf");
+        assert_eq!(file_name_for("King James / 1611"), "King James _ 1611.sheafpack");
+        assert_eq!(file_name_for("../.."), "resource.sheafpack");
+        assert_eq!(with_extension("KJV.sheafpack", false), "KJV.sheaf");
+        assert_eq!(with_extension("KJV.SHEAF", true), "KJV.sheafpack");
+        assert_eq!(with_extension("KJV 1611", true), "KJV 1611.sheafpack");
         assert_eq!(slug("Abide in Christ!"), "abide-in-christ");
         let mut i = usfm_item(Path::new("/x/eng-web"), vec![]);
         name_usfm(&mut i, "eng-web");

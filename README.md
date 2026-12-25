@@ -50,9 +50,15 @@ Nothing is converted until you say what licence it has. You can choose:
 
 A note on why the licence applies is kept with the file. Converting never changes a text's licence: permission given to CrossWire or a publisher isn't permission for you to share it.
 
+## Packs or Sheaf files
+
+Under **Save as** each item is saved either as a **pack** (`.sheafpack`, the default) or as a **Sheaf file** (`.sheaf`). It's the same content either way. A pack is about a tenth of the size (CrossWire's ASV: 1.9 MB instead of 20.1 MB), so it suits keeping, backing up and sending to others. A `.sheaf` file is an ordinary SQLite database, which any program that reads SQLite can open without Sheaf's library.
+
+A pack made here carries **no signature**: nobody can vouch for a file you made yourself. Barley 1.5 or later adds such a pack as your own file, as it does a `.sheaf` file. It asks first, labels it "your own file, not verified", and never lets it replace a verified resource (Sheaf's spec, §9.3.1). Earlier versions of Barley refuse it, so choose **A Sheaf file** for them. Before a pack is given its name, the converter unpacks it the way Barley will, rebuilds it and validates it. Packing uses the C zstd library (BSD), compiled with the same C compilers as SQLite.
+
 ## What happens
 
-Each item is written under a temporary name (`NAME.converting`) beside its final file. The file is opened as readers open it and validated, and only then given its name. A conversion that fails leaves nothing behind. Click **What was converted** to see what was linked or left out: Bible references that couldn't be read for certain, images, notes with nothing to attach to, and for a SWORD module the text of its introductions outside a heading (front matter, chapter summaries, the letter headings of Psalm 119), titles the module makes up, and figures. Nothing is left out without being listed there. Long lists are shortened on screen; **Save the report…** saves everything as a text file: what was converted into what, its licence, the warnings and every list in full.
+Each item is written under a temporary name (`NAME.converting`, and `NAME.packing` for a pack) beside its final file. The file is opened as readers open it and validated, and only then given its name. A conversion that fails leaves nothing behind. Click **What was converted** to see what was linked or left out: Bible references that couldn't be read for certain, images, notes with nothing to attach to, and for a SWORD module the text of its introductions outside a heading (front matter, chapter summaries, the letter headings of Psalm 119), titles the module makes up, and figures. Nothing is left out without being listed there. Long lists are shortened on screen; **Save the report…** saves everything as a text file: what was converted into what, its licence, the warnings and every list in full.
 
 In Barley, open the new file with **Library › Add my own file…**.
 

@@ -15,10 +15,11 @@ use sheaf_convert::reference;
 use sheaf_convert::source;
 use sheaf_pack::SecretKey;
 
-/// A Jude with the KJV's numbering, converted.
+/// A Jude with the KJV's numbering, converted to a `.sheaf` file.
 fn bible(d: &Path) -> PathBuf {
     let mut r = source::find(&[jude(d, "eng-ref", false)]).items.remove(0);
     r.licence.choice = Choice::PublicDomain;
+    r.pack = false;
     convert::run(&convert::job(&r, d, false).unwrap()).unwrap().path
 }
 
@@ -29,7 +30,7 @@ fn names(dir: &Path) -> Vec<String> {
 }
 
 #[test]
-fn packs_from_anyone_else_are_refused() {
+fn packs_signed_by_anyone_else_are_refused() {
     let d = temp("packs-refused");
     let sheaf = bible(&d);
     let refs = d.join("references");
@@ -43,10 +44,13 @@ fn packs_from_anyone_else_are_refused() {
     assert!(e.contains("not signed by any trusted key") && e.contains("Barley project's library"), "{e}");
     assert!(names(&refs).is_empty(), "{:?}", names(&refs));
 
-    // unsigned
+    // nobody's signature: someone's own file, like a .sheaf file, read where
+    // it is; never the reference for Strong's numbers
     let unsigned = d.join("unsigned.sheafpack");
     sheaf_pack::pack(&sheaf, &unsigned, 3, 1, &[]).unwrap();
-    assert!(reference::from_pack(&unsigned, &refs).unwrap_err().contains("not signed by any trusted key"));
+    let own = reference::from_pack(&unsigned, &refs).unwrap();
+    assert_eq!((own.path.as_path(), own.strongs), (unsigned.as_path(), false));
+    assert!(names(&refs).is_empty(), "{:?}", names(&refs));
 
     // altered after signing
     let altered = d.join("altered.sheafpack");

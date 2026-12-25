@@ -51,11 +51,17 @@ pub fn own_dir() -> Option<PathBuf> {
 
 /// Verify a pack against the project's root and install it into `dir` as
 /// `<resource id>.sheaf` (replacing an earlier copy of the same Bible), then
-/// open it as a reference. Unsigned packs, and packs signed by anyone the
-/// root doesn't certify, are refused: the check would otherwise trust an
-/// unknown file's numbering.
+/// open it as a reference. Packs signed by anyone the root doesn't certify
+/// are refused: the check would otherwise trust an unknown file's numbering.
+/// A pack nobody signed is someone's own file, as a `.sheaf` file is (one
+/// made here, for example): it is read where it is, and never the
+/// reference for Strong's numbers.
 pub fn from_pack(pack: &Path, dir: &Path) -> Result<Reference, String> {
     let name = pack.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    // the user's own pack, nobody's signature: read where it is, as a .sheaf file would be
+    if sheaf_pack::signature_count(pack).map_err(|e| format!("{name}: {e}"))? == 0 {
+        return open(pack);
+    }
     let trust = sheaf_pack::TrustStore::parse(PROJECT_ROOT).map_err(|e| format!("the project's root key: {e}"))?;
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
@@ -108,6 +114,9 @@ impl Reference {
 
 /// Open a file as a reference: a Bible with the KJV's numbering.
 pub fn open(path: &Path) -> Result<Reference, String> {
+    if is_pack(path) {
+        return open_own_pack(path);
+    }
     let r = Resource::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let meta = |k: &str| r.meta(k).ok().flatten().unwrap_or_default();
     if meta("resource.profile") != "bible" {
@@ -121,6 +130,54 @@ pub fn open(path: &Path) -> Result<Reference, String> {
     record.push(".manifest.json");
     let strongs = r.layer("strongs").ok().flatten().is_some() && PathBuf::from(record).is_file();
     Ok(Reference { path: path.to_path_buf(), abbrev: Some(meta("resource.abbreviation")).filter(|a| !a.is_empty()).unwrap_or_else(|| initials(&meta("resource.title")).unwrap_or_else(|| id.clone())), title: meta("resource.title"), language: meta("resource.language"), id, strongs })
+}
+
+/// A pack nobody signed (one made here), read where it is. It is never
+/// the reference for Strong's numbers: that needs a signed pack.
+fn open_own_pack(path: &Path) -> Result<Reference, String> {
+    let meta = sheaf_pack::unsigned::read_meta(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let get = |k: &str| meta.get(k).cloned().unwrap_or_default();
+    if get("resource.profile") != "bible" {
+        return Err(format!("{} isn't a Bible", path.display()));
+    }
+    if get("resource.versification") != "bible.kjv" {
+        return Err(format!("{} doesn't use the KJV's verse numbering, so it can't be the reference", path.display()));
+    }
+    let id = get("resource.id");
+    Ok(Reference {
+        path: path.to_path_buf(),
+        abbrev: Some(get("resource.abbreviation")).filter(|a| !a.is_empty()).unwrap_or_else(|| initials(&get("resource.title")).unwrap_or_else(|| id.clone())),
+        title: get("resource.title"),
+        language: get("resource.language"),
+        id,
+        strongs: false,
+    })
+}
+
+/// A reference to read: a `.sheaf` file as it is, or the user's own pack
+/// unpacked beside the new file (removed again when dropped).
+struct Readable {
+    path: PathBuf,
+    temporary: bool,
+}
+
+impl Drop for Readable {
+    fn drop(&mut self) {
+        if self.temporary {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+}
+
+fn readable(reference: &Path, beside: &Path) -> Result<Readable, String> {
+    if !is_pack(reference) {
+        return Ok(Readable { path: reference.to_path_buf(), temporary: false });
+    }
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let dir = beside.parent().unwrap_or(Path::new("."));
+    let r = Readable { path: dir.join(format!(".reference-{}-{nanos:x}.sheaf", std::process::id())), temporary: true };
+    sheaf_pack::unsigned::install_unsigned(reference, &r.path).map_err(|e| format!("{}: {e}", reference.display()))?;
+    Ok(r)
 }
 
 /// "Berean Standard Bible" → "BSB", for a Bible with no short name (the
@@ -233,7 +290,8 @@ pub struct Checked {
 /// Compare a converted Bible with the reference.
 pub fn check(reference: &Path, bible: &Path) -> Result<Checked, String> {
     let rf = open(reference)?;
-    let (k, b) = (Resource::open(reference).map_err(|e| e.to_string())?, Resource::open(bible).map_err(|e| e.to_string())?);
+    let rd = readable(reference, bible)?;
+    let (k, b) = (Resource::open(&rd.path).map_err(|e| e.to_string())?, Resource::open(bible).map_err(|e| e.to_string())?);
     let v = sheaf_core::bible::verse_shift(&k, &b).map_err(|e| e.to_string())?;
     let name = &rf.abbrev;
     if v.checked == 0 {
@@ -272,7 +330,8 @@ pub fn check(reference: &Path, bible: &Path) -> Result<Checked, String> {
 /// by verse. `None` when the Bible has none.
 pub fn check_strongs(reference: &Path, bible: &Path, language: &str) -> Result<Option<Checked>, String> {
     let rf = open(reference)?;
-    let (k, b) = (Resource::open(reference).map_err(|e| e.to_string())?, Resource::open(bible).map_err(|e| e.to_string())?);
+    let rd = readable(reference, bible)?;
+    let (k, b) = (Resource::open(&rd.path).map_err(|e| e.to_string())?, Resource::open(bible).map_err(|e| e.to_string())?);
     if b.layer("strongs").map_err(|e| e.to_string())?.is_none() {
         return Ok(None);
     }

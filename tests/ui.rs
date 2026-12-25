@@ -44,7 +44,7 @@ fn add_choose_licence_convert() {
     h.run();
     assert!(matches!(&h.state().rows[0].status, Status::Failed(e) if e.contains("licence")));
     h.get_by_label("choose a licence first");
-    assert!(!out.join("Abide.sheaf").exists());
+    assert!(!out.join("Abide.sheafpack").exists());
 
     // another licence: a typed id is checked
     h.get_by_label("Another licence").click();
@@ -61,8 +61,8 @@ fn add_choose_licence_convert() {
     h.get_by_label("Convert 1 item").click();
     wait_until_done(&mut h);
     let Status::Done(done) = &h.state().rows[0].status else { panic!("not converted") };
-    assert_eq!(done.path, out.join("Abide.sheaf"));
-    let r = sheaf_core::Resource::open(&done.path).unwrap();
+    assert_eq!(done.path, out.join("Abide.sheafpack"));
+    let r = sheaf_core::Resource::open(common::unpacked(&done.path)).unwrap();
     assert_eq!(r.meta("license.spdx").unwrap().as_deref(), Some("LicenseRef-public-domain"));
     let saved = format!("Saved {}", done.path.display());
     h.get_by_label_contains(&saved);
@@ -73,7 +73,7 @@ fn add_choose_licence_convert() {
     h.run();
     h.get_by_label("Convert 1 item").click();
     h.run();
-    h.get_by_label_contains("Abide.sheaf is already there");
+    h.get_by_label_contains("Abide.sheafpack is already there");
     h.get_by_label("Replace files that are already there").click();
     h.run();
     h.get_by_label("Convert 1 item").click();
@@ -130,7 +130,7 @@ fn a_book_keeps_the_sections_ticked() {
     wait_until_done(&mut h);
     let Status::Done(done) = &h.state().rows[0].status else { panic!("not converted: {}", if let Status::Failed(e) = &h.state().rows[0].status { e.as_str() } else { "" }) };
     assert!(done.report.contains(&"sections you left out: 1".to_string()), "{:?}", done.report);
-    let r = sheaf_core::Resource::open(&done.path).unwrap();
+    let r = sheaf_core::Resource::open(common::unpacked(&done.path)).unwrap();
     assert_eq!(r.meta("book.published").unwrap().as_deref(), Some("1895"));
     assert_eq!(r.meta("book.author").unwrap().as_deref(), Some("Andrew Murray"));
 }
@@ -198,7 +198,7 @@ fn phone_layout_sends_and_removes() {
     wait_until_done(&mut h);
     let Status::Done(done) = &h.state().rows[0].status else { panic!("not converted") };
     let path = done.path.clone();
-    h.get_by_label_contains("Converted: Abide.sheaf");
+    h.get_by_label_contains("Converted: Abide.sheafpack");
     h.get_by_label("Send to Barley").click();
     h.run();
     h.get_by_label("Save a copy…").click();
@@ -314,4 +314,31 @@ fn strongs_reference_is_chosen() {
     wait_until_done(&mut h);
     let Status::Done(done) = &h.state().rows[0].status else { panic!("not converted: {}", if let Status::Failed(e) = &h.state().rows[0].status { e.as_str() } else { "still waiting" }) };
     assert!(!done.report.iter().any(|l| l.starts_with("Strong's numbers checked")), "{:?}", done.report);
+}
+
+/// "Save as" chooses a pack or a `.sheaf` file, and the file name follows.
+#[test]
+fn save_as_a_pack_or_a_sheaf_file() {
+    let d = common::temp("ui-format");
+    let out = common::temp("ui-format-out");
+    let mut app = app();
+    app.add(vec![common::epub(&d, false)]);
+    app.out_dir = out.display().to_string();
+    app.rows[0].item.licence.choice = sheaf_convert::licence::Choice::PublicDomain;
+    let mut h = harness(app);
+    h.run();
+    h.get_by_label_contains("Saved as Abide.sheafpack");
+    h.get_by_label_contains("Licence, names and contents").click();
+    h.run();
+    h.get_by_label_contains("A Sheaf file (.sheaf)").click();
+    h.run();
+    assert_eq!((h.state().rows[0].item.file_name.as_str(), h.state().rows[0].item.pack), ("Abide.sheaf", false));
+    h.get_by_label_contains("A pack (.sheafpack)").click();
+    h.run();
+    assert_eq!(h.state().rows[0].item.file_name, "Abide.sheafpack");
+    h.get_by_label("Convert 1 item").click();
+    wait_until_done(&mut h);
+    let Status::Done(done) = &h.state().rows[0].status else { panic!("not converted") };
+    assert_eq!(done.path, out.join("Abide.sheafpack"));
+    h.get_by_label_contains("unpacked)");
 }

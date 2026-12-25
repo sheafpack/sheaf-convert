@@ -98,3 +98,17 @@ pub fn jude_tagged(dir: &Path, name: &str, number: &dyn Fn(usize, usize) -> Stri
     std::fs::write(d.join("66-JUD.usfm"), s).unwrap();
     d
 }
+
+/// A converted file to read: a `.sheaf` file as it is, a pack unpacked as
+/// Barley unpacks it (into a file of its own in the temporary folder).
+pub fn unpacked(p: &Path) -> PathBuf {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static N: AtomicUsize = AtomicUsize::new(0);
+    if !sheaf_pack::unsigned::is_pack(p) {
+        return p.to_path_buf();
+    }
+    let out = std::env::temp_dir().join(format!("sheaf-convert-test-{}-unpacked-{}.sheaf", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    let _ = std::fs::remove_file(&out);
+    sheaf_pack::unsigned::install_unsigned(p, &out).unwrap();
+    out
+}

@@ -115,6 +115,14 @@ const REPORT_LINES: usize = 40;
 const REPORT_LINE_CHARS: usize = 400;
 
 /// `ESV.sheaf` → `ESV.report.txt`.
+/// A done item's size, and a pack's once unpacked.
+fn sizes(d: &crate::convert::Done) -> String {
+    match d.unpacked {
+        Some(u) => format!("{}; {} unpacked", size(d.bytes), size(u)),
+        None => size(d.bytes),
+    }
+}
+
 pub fn report_name(converted: &Path) -> String {
     let stem = converted.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "conversion".into());
     format!("{stem}.report.txt")
@@ -807,7 +815,7 @@ fn row_ui(ui: &mut egui::Ui, i: usize, row: &mut Row, refs: &[Reference], busy: 
         match &row.status {
             Status::Done(d) => {
                 if phone {
-                    ui.colored_label(green, format!("Converted: {} ({})", source::display_name(&d.path), size(d.bytes)));
+                    ui.colored_label(green, format!("Converted: {} ({})", source::display_name(&d.path), sizes(d)));
                     ui.horizontal_wrapped(|ui| {
                         if ui.button(RichText::new("Send to Barley").strong()).clicked() {
                             actions.push(Action::SendToBarley(d.path.clone()));
@@ -818,7 +826,7 @@ fn row_ui(ui: &mut egui::Ui, i: usize, row: &mut Row, refs: &[Reference], busy: 
                     });
                 } else {
                     ui.horizontal_wrapped(|ui| {
-                        ui.colored_label(green, format!("Saved {} ({})", d.path.display(), size(d.bytes)));
+                        ui.colored_label(green, format!("Saved {} ({})", d.path.display(), sizes(d)));
                         if let Some(dir) = d.path.parent()
                             && ui.small_button("Show folder").clicked()
                         {
@@ -928,6 +936,20 @@ fn details_ui(ui: &mut egui::Ui, i: usize, item: &mut Item, refs: &[Reference], 
             }
         }
         field(ui, "File name", &mut item.file_name, "", 300.0, 1);
+        ui.label("Save as");
+        let was = item.pack;
+        ui.vertical(|ui| {
+            ui.radio_value(&mut item.pack, true, "A pack (.sheafpack): far smaller, for keeping and sharing; Barley 1.5 or later adds it");
+            ui.radio_value(&mut item.pack, false, "A Sheaf file (.sheaf): larger, but any program that reads SQLite can open it");
+        });
+        if item.pack != was {
+            item.file_name = source::with_extension(&item.file_name, item.pack);
+        }
+        if narrow {
+            ui.add_space(2.0);
+        } else {
+            ui.end_row();
+        }
         if item.names_editable {
             field(ui, "Resource id", &mut item.id, "e.g. local.usfm.web", 300.0, 1);
         }

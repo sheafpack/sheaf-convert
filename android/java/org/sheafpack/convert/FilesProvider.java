@@ -13,7 +13,7 @@ import java.io.File;
 import java.io.FileNotFoundException;
 
 /**
- * Lets the app a converted file is sent to (Barley) read it: the .sheaf
+ * Lets the app a converted file is sent to (Barley) read it: the .sheaf and .sheafpack
  * files in files/converted, read-only, and only through an address this
  * app granted (it isn't exported). A tiny FileProvider, without AndroidX.
  */
@@ -26,7 +26,7 @@ public class FilesProvider extends ContentProvider {
 
     private File file(Uri uri) throws FileNotFoundException {
         String name = uri.getLastPathSegment();
-        if (name == null || name.contains("/") || name.startsWith(".") || !name.endsWith(".sheaf")) throw new FileNotFoundException(String.valueOf(uri));
+        if (name == null || name.contains("/") || name.startsWith(".") || !(name.endsWith(".sheaf") || name.endsWith(".sheafpack"))) throw new FileNotFoundException(String.valueOf(uri));
         File f = new File(new File(getContext().getFilesDir(), "converted"), name);
         if (!f.isFile()) throw new FileNotFoundException(String.valueOf(uri));
         return f;

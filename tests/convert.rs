@@ -14,7 +14,7 @@ use sheaf_convert::licence::Choice;
 use sheaf_convert::source::{self, Kind};
 
 fn meta(p: &Path, key: &str) -> Option<String> {
-    sheaf_core::Resource::open(p).unwrap().meta(key).unwrap()
+    sheaf_core::Resource::open(common::unpacked(p)).unwrap().meta(key).unwrap()
 }
 
 #[test]
@@ -32,7 +32,7 @@ fn epub_needs_a_licence_then_converts() {
     item.title = "Abide in Christ (mine)".into();
     let job = convert::job(&item, &d, false).unwrap();
     let done = convert::run(&job).unwrap();
-    assert_eq!(done.path, d.join("Abide.sheaf"));
+    assert_eq!(done.path, d.join("Abide.sheafpack"));
     assert_eq!(meta(&done.path, "license.spdx").as_deref(), Some("LicenseRef-personal-copy"));
     assert_eq!(meta(&done.path, "license.permitted_uses").as_deref(), Some("display"));
     assert_eq!(meta(&done.path, "resource.title").as_deref(), Some("Abide in Christ (mine)"));
@@ -154,7 +154,7 @@ fn book_edits() {
     edit.published = "1895".into();
     edit.keep[0] = false;
     let done = convert::run(&convert::job(&item, &d, false).unwrap()).unwrap();
-    let r = sheaf_core::Resource::open(&done.path).unwrap();
+    let r = sheaf_core::Resource::open(common::unpacked(&done.path)).unwrap();
     assert_eq!(r.meta("book.author").unwrap().as_deref(), Some("Andrew Murray"));
     assert_eq!(r.meta("book.translator").unwrap().as_deref(), Some("A. Translator; B. Translator"));
     assert_eq!(r.meta("book.published").unwrap().as_deref(), Some("1895"));
@@ -174,7 +174,7 @@ fn book_edits() {
 #[test]
 fn kept_sections_keep_a_sound_outline() {
     use sheaf_import_epub::Section;
-    let s = |t: &str, depth| Section { title: t.into(), depth, runs: vec![] };
+    let s = |t: &str, depth| Section { title: t.into(), depth, ..Default::default() };
     let all = [s("Front", 0), s("Part I", 0), s("Ch 1", 1), s("Ch 1a", 2), s("Part II", 0), s("Ch 2", 1)];
     let kept = convert::keep_sections(&all, &[false, false, true, true, false, true]).unwrap();
     let got: Vec<(&str, usize)> = kept.iter().map(|x| (x.title.as_str(), x.depth)).collect();
@@ -185,6 +185,36 @@ fn kept_sections_keep_a_sound_outline() {
     assert_eq!(e.keep, [true, false, false, false, true, true]);
 }
 
+/// Saved as a pack by default: far smaller, unsigned, and proven to unpack
+/// as Barley unpacks the user's own files; or as a `.sheaf` file.
+#[test]
+fn saved_as_a_pack_or_a_sheaf_file() {
+    let d = temp("formats");
+    let out = temp("formats-out");
+    let mut item = source::find(&[jude(&d, "eng-web", false)]).items.remove(0);
+    item.licence.choice = Choice::PublicDomain;
+    assert!(item.pack && item.file_name.ends_with(".sheafpack"), "{}", item.file_name);
+    // a name typed with the other extension gets the chosen one
+    item.file_name = "web.sheaf".into();
+    let pack = convert::run(&convert::job(&item, &out, false).unwrap()).unwrap();
+    assert_eq!(pack.path, out.join("web.sheafpack"));
+    assert!(sheaf_pack::unsigned::is_pack(&pack.path));
+    assert_eq!(sheaf_pack::signature_count(&pack.path).unwrap(), 0, "nobody's signature: Barley adds it as the user's own file");
+    assert_eq!(sheaf_pack::unsigned::read_meta(&pack.path).unwrap().get("resource.id"), Some(&item.id));
+    let unpacked = pack.unpacked.unwrap();
+    assert!(pack.bytes * 3 < unpacked, "{} bytes packed, {unpacked} unpacked", pack.bytes);
+    assert!(pack.summary.iter().any(|l| l.starts_with("Saved as: ") && l.contains("a pack nobody signed") && l.contains(&format!("{unpacked} bytes unpacked"))), "{:?}", pack.summary);
+
+    item.pack = false;
+    let file = convert::run(&convert::job(&item, &out, false).unwrap()).unwrap();
+    assert_eq!((file.path.clone(), file.unpacked), (out.join("web.sheaf"), None));
+    assert!(!sheaf_pack::unsigned::is_pack(&file.path));
+    assert_eq!(std::fs::metadata(&file.path).unwrap().len(), unpacked, "the same content");
+    let mut left: Vec<String> = std::fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    left.sort();
+    assert_eq!(left, ["web.sheaf", "web.sheafpack"], "nothing left behind");
+}
+
 #[test]
 fn verse_numbering_is_checked() {
     let d = temp("verses");
@@ -193,6 +223,7 @@ fn verse_numbering_is_checked() {
     let mut r = source::find(&[jude(&d, "eng-ref", false)]).items.remove(0);
     r.licence.choice = Choice::PublicDomain;
     let reference = convert::run(&convert::job(&r, &out, false).unwrap()).unwrap().path;
+    assert!(sheaf_pack::unsigned::is_pack(&reference), "a pack made here can be the reference");
     let refs = vec![sheaf_convert::reference::open(&reference).unwrap()];
     assert!(sheaf_convert::reference::open(&convert::run(&convert::job(&{
         let mut b = source::find(&[epub(&d, false)]).items.remove(0);
@@ -217,6 +248,8 @@ fn verse_numbering_is_checked() {
             assert!(line.contains("25 verses compared, none out of place"), "{line}");
         }
     }
+    let left: Vec<String> = std::fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with('.')).collect();
+    assert!(left.is_empty(), "the reference pack, unpacked for the check, is removed again: {left:?}");
 }
 
 /// CrossWire's ASV against the project's KJV (`SHEAF_TEST_KJV`): the
