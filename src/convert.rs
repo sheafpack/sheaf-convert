@@ -442,6 +442,9 @@ fn sword(m: &sheaf_import_sword::Module, split_verses: bool, l: &Licence, job: &
             r.push(format!("unknown markup (text kept): {}", st.unknown_elements.keys().cloned().collect::<Vec<_>>().join(" ")));
         }
         r.extend(left_out(&st.left_out));
+        for (what, n) in &st.mended {
+            r.push(format!("mended in the module's markup: {what}: {n}"));
+        }
         if !st.intros_left_out.is_empty() {
             r.push(format!("introductions left out (their text outside a heading isn't verse text), in {} places:", st.intros_left_out.len()));
             for (place, words, start) in &st.intros_left_out {

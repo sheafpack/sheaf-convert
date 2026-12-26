@@ -343,12 +343,16 @@ pub fn check_strongs(reference: &Path, bible: &Path, language: &str) -> Result<O
     let pct = |a: usize, n: usize| 100.0 * a as f64 / n.max(1) as f64;
     let same_language = best_for(std::slice::from_ref(&rf), language).is_some();
     let mut lines = vec![format!(
-        "Strong's numbers checked against the {name}: {} verses compared, {:.1}% of their numbers found in the same verse there, {} verse{} agreeing poorly ({:.1}%){}",
+        "Strong's numbers checked against the {name}: {} verses compared, {:.1}% of their numbers found in the same verse there, {} verse{} agreeing poorly ({}){}",
         c.compared,
         pct(c.found, c.numbers),
         c.poor.len(),
         if c.poor.len() == 1 { "" } else { "s" },
-        pct(c.poor.len(), c.compared),
+        // a few in a whole Bible are under a tenth of a percent, never "0.0%"
+        match pct(c.poor.len(), c.compared) {
+            p if p > 0.0 && p < 0.1 => "under 0.1%".to_string(),
+            p => format!("{p:.1}%"),
+        },
         if same_language && c.words > 0 { format!("; {:.0}% of numbered words have the {name}'s number for the same word", pct(c.words_found, c.words)) } else { String::new() }
     )];
     let list = |v: &[String], max: usize| {
