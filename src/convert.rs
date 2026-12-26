@@ -443,6 +443,9 @@ fn sword(m: &sheaf_import_sword::Module, split_verses: bool, l: &Licence, job: &
             r.push(format!("unknown markup (text kept): {}", st.unknown_elements.keys().cloned().collect::<Vec<_>>().join(" ")));
         }
         r.extend(left_out(&st.left_out));
+        if !st.verses_split.is_empty() {
+            r.push(format!("verses whose text the module put at the start of the next verse, moved back: {}", st.verses_split.join(", ")));
+        }
         for (what, n) in &st.mended {
             r.push(format!("mended in the module's markup: {what}: {n}"));
         }
