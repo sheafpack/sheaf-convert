@@ -237,8 +237,8 @@ fn a_converted_bible_is_offered_for_the_next() {
     h.get_by_label("Verse numbering: checked against the REF after converting");
 }
 
-/// A SWORD module's title and short name can be changed in the window
-/// (`SHEAF_TEST_DATA` with CrossWire's ASV); its id stays the module's.
+/// A SWORD module's title, short name and id can be changed in the window
+/// (`SHEAF_TEST_DATA` with CrossWire's ASV); its language stays the module's.
 #[cfg(feature = "sword")]
 #[test]
 fn a_sword_module_can_be_renamed() {
@@ -257,11 +257,17 @@ fn a_sword_module_can_be_renamed() {
     h.key_press(eframe::egui::Key::Backspace);
     h.get_by_label("Short name").type_text("1901");
     h.run();
+    assert_eq!(h.state().rows[0].item.id, "org.crosswire.asv");
+    // the id too, to keep two editions of one module side by side
+    h.get_by_label("Resource id").click();
+    h.run();
+    h.key_press(eframe::egui::Key::End);
+    h.get_by_label("Resource id").type_text("-1901");
+    h.run();
     let item = &h.state().rows[0].item;
     assert_eq!(item.abbrev, "AS1901");
-    assert_eq!(item.id, "org.crosswire.asv");
-    // its language and id aren't offered for changing
-    assert!(h.query_by_label("Resource id").is_none());
+    assert_eq!(item.id, "org.crosswire.asv-1901");
+    // its language isn't offered for changing
     assert!(h.query_by_label("Language").is_none());
 }
 

@@ -166,6 +166,14 @@ fn shots() {
         h.get_by_label("What was converted").click();
         h.run_steps(30);
         save(&mut h, "13-sword-report");
+        // its names, the id among them
+        let mut app = ConvertApp::new();
+        app.add(vec![asv.clone()]);
+        let mut h = harness_sized(app, egui::Theme::Light, 1400.0);
+        h.run();
+        h.get_by_label("Licence, names and verse check").click();
+        h.run();
+        save(&mut h, "14-sword-names");
     }
 
     // the phone layout (Android), at a phone's size and scale

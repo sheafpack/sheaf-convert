@@ -920,8 +920,8 @@ fn details_ui(ui: &mut egui::Ui, i: usize, item: &mut Item, refs: &[Reference], 
                 ui.end_row();
             }
         };
-        // a SWORD module's title and short name can be changed too; its
-        // language and id are the module's
+        // a SWORD module's title, short name and id can be changed too; its
+        // language is the module's
         field(ui, "Title", &mut item.title, "", 420.0, 1);
         field(ui, "Short name", &mut item.abbrev, "for tabs, e.g. WEB", 140.0, 1);
         if item.names_editable {
@@ -950,8 +950,18 @@ fn details_ui(ui: &mut egui::Ui, i: usize, item: &mut Item, refs: &[Reference], 
         } else {
             ui.end_row();
         }
-        if item.names_editable {
-            field(ui, "Resource id", &mut item.id, "e.g. local.usfm.web", 300.0, 1);
+        // Barley keeps one resource for each id: two editions of one SWORD
+        // module (the NASB 1995 and 2020) need ids of their own to be kept side by side
+        let hint = if item.names_editable { "e.g. local.usfm.web" } else { "e.g. org.crosswire.nasb-1995" };
+        field(ui, "Resource id", &mut item.id, hint, 300.0, 1);
+        if !item.names_editable {
+            if !narrow {
+                ui.label("");
+            }
+            ui.label(RichText::new("Another file with the same id replaces this one in Barley: give each edition its own.").weak());
+            if !narrow {
+                ui.end_row();
+            }
         }
     };
     if narrow {

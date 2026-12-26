@@ -3059,7 +3059,7 @@ dependencies = [
 [[package]]
 name = "sheaf-import-sword"
 version = "0.1.0"
-source = "git+https://github.com/sheafpack/sheaf-import-sword?rev=ddd887e0c7a15dca540ce065c8f403372f8aea21#ddd887e0c7a15dca540ce065c8f403372f8aea21"
+source = "git+https://github.com/sheafpack/sheaf-import-sword?rev=c9da530cac917e3605db40be34f33390526857ad#c9da530cac917e3605db40be34f33390526857ad"
 dependencies = [
  "anyhow",
  "clap",

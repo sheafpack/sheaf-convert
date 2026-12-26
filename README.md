@@ -19,7 +19,7 @@ Add files with the buttons, by dropping them on the window, by typing a path, or
 
 ## Names
 
-Under **Licence, names and …** you can change the title and the short name (shown on tabs) of anything you convert. For EPUBs, USFM Bibles and ThML commentaries, you can also change the language, the source and the resource id. A SWORD module keeps its own language and id (`org.crosswire.<name>`).
+Under **Licence, names and …** you can change the title and the short name (shown on tabs) of anything you convert. For EPUBs, USFM Bibles and ThML commentaries, you can also change the language, the source and the resource id. A SWORD module keeps its own language; its id is `org.crosswire.<name>` unless you change it. Barley keeps one resource for each id, so give two editions of one module ids of their own (say `org.crosswire.nasb-1995` and `org.crosswire.nasb-2020`) to keep both.
 
 ## Books
 

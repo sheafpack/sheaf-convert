@@ -32,7 +32,7 @@ sheaf-import-commentary = { git = "https://github.com/sheafpack/Sheaf", rev = "2
 # (`encode`, BSD; D4): pure-Rust encoders compress far less. Cross-compiles
 # with the same C compilers as SQLite (rusqlite, bundled).
 sheaf-pack = { git = "https://github.com/sheafpack/Sheaf", rev = "26ef9dd9f35cdd6a80d8258cdd017379c60190cc" }
-sheaf-import-sword = { git = "https://github.com/sheafpack/sheaf-import-sword", rev = "ddd887e0c7a15dca540ce065c8f403372f8aea21", optional = true }
+sheaf-import-sword = { git = "https://github.com/sheafpack/sheaf-import-sword", rev = "c9da530cac917e3605db40be34f33390526857ad", optional = true }
 # the UI: pure Rust; wgpu draws with Vulkan, DX12 or GL, whichever the
 # computer has. No default fonts: the bundled Noto fonts (OFL) are used.
 eframe = { version = "0.38", default-features = false }

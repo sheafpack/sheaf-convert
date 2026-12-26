@@ -395,6 +395,7 @@ fn sword(m: &sheaf_import_sword::Module, split_verses: bool, l: &Licence, job: &
         split_verses,
         title: Some(job.title.clone()),
         abbreviation: Some(job.abbrev.clone()),
+        id: Some(job.id.clone()),
     };
     let drv = m.conf.get("ModDrv").unwrap_or("");
     let mut r = vec![];

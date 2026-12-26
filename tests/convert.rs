@@ -330,8 +330,8 @@ fn done_line<'a>(done: &'a convert::Done, start: &str) -> &'a str {
 
 /// CrossWire's ASV against the project's BSB (`SHEAF_TEST_BSB`): its
 /// numbers in the Psalms are often on the wrong verse (see Sheaf's
-/// conformance notes), so the check warns. Its title and short name can be
-/// changed; the id stays CrossWire's.
+/// conformance notes), so the check warns. Its title, short name and id
+/// can be changed.
 #[cfg(feature = "sword")]
 #[test]
 fn real_asv_strongs_against_the_bsb() {
@@ -343,6 +343,7 @@ fn real_asv_strongs_against_the_bsb() {
     let mut item = found.items.remove(0);
     item.title = "American Standard Version, 1901".into();
     item.abbrev = "ASV1901".into();
+    item.id = "org.crosswire.asv-1901".into();
     let mut job = convert::job(&item, &temp("asv-bsb"), false).unwrap();
     job.strongs_reference = Some(bsb);
     let done = convert::run(&job).unwrap();
@@ -354,5 +355,5 @@ fn real_asv_strongs_against_the_bsb() {
     assert!(done.report.iter().any(|l| l.starts_with("  Psalms 119 (") && l.contains("ALEPH")), "{:?}", done.report);
     assert_eq!(meta(&done.path, "resource.abbreviation").as_deref(), Some("ASV1901"));
     assert_eq!(meta(&done.path, "resource.title").as_deref(), Some("American Standard Version, 1901"));
-    assert_eq!(meta(&done.path, "resource.id").as_deref(), Some("org.crosswire.asv"));
+    assert_eq!(meta(&done.path, "resource.id").as_deref(), Some("org.crosswire.asv-1901"));
 }

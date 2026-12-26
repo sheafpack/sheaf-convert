@@ -63,7 +63,8 @@ pub struct Item {
     pub language: String,
     /// `provenance.source`: where it came from.
     pub source: String,
-    /// Title, short name, id and language can be changed (SWORD modules keep their own).
+    /// The language (and the source and a book's credits) can be changed;
+    /// SWORD modules keep their own. Title, short name and id always can.
     pub names_editable: bool,
     /// What the source itself says about its licence or rights, verbatim.
     pub stated_text: Option<String>,
