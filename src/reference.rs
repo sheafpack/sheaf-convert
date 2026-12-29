@@ -9,12 +9,21 @@ use std::path::{Path, PathBuf};
 use sheaf_core::Resource;
 
 /// Bibles the project library publishes that are good references, best first.
-const PREFERRED: &[&str] = &["org.ebible.eng-kjv2006", "com.bereanbible.bsb"];
+/// The library's ids are its own since 2026-12-29 (Barley's D47); the ones
+/// before them are still found in libraries installed earlier.
+const PREFERRED: &[&str] = &["org.barleybible.kjv", "org.ebible.eng-kjv2006", "org.barleybible.bsb", "com.bereanbible.bsb"];
 
 /// The best references for Strong's numbers, best first: the BSB tags
 /// nearly every word, the KJV about half of them (Sheaf's
 /// `conformance/README.md` has the measurements).
-const STRONGS_PREFERRED: &[&str] = &["com.bereanbible.bsb", "com.majoritybible.msb", "org.ebible.eng-kjv2006"];
+const STRONGS_PREFERRED: &[&str] = &[
+    "org.barleybible.bsb",
+    "com.bereanbible.bsb",
+    "org.barleybible.msb",
+    "com.majoritybible.msb",
+    "org.barleybible.kjv",
+    "org.ebible.eng-kjv2006",
+];
 
 /// Strong's numbers are flagged when more than this share of verses agree
 /// poorly with the reference (sound Bibles: 0.2 to 0.8% against the BSB;
@@ -420,6 +429,8 @@ mod tests {
         let tagged = |id: &str| Reference { path: PathBuf::from(id), strongs: true, ..r(id, "en") };
         let refs = [tagged("org.ebible.eng-kjv2006"), tagged("com.bereanbible.bsb"), r("plain", "en")];
         assert_eq!(StrongsRef::Default.resolve(&refs).unwrap().id, "com.bereanbible.bsb", "the BSB by default");
+        let ours = [tagged("org.barleybible.kjv"), tagged("org.barleybible.bsb"), r("plain", "en")];
+        assert_eq!(StrongsRef::Default.resolve(&ours).unwrap().id, "org.barleybible.bsb", "and by the library's own id");
         assert_eq!(StrongsRef::Chosen(PathBuf::from("org.ebible.eng-kjv2006")).resolve(&refs).unwrap().id, "org.ebible.eng-kjv2006");
         assert!(StrongsRef::Chosen(PathBuf::from("plain")).resolve(&refs).is_none(), "only a Bible with numbers");
         assert!(StrongsRef::Off.resolve(&refs).is_none());
